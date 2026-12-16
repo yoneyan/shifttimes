@@ -25,7 +25,7 @@
 
 ## 技術スタック
 
-- Python 3.12 / Django 5.2
+- Python 3.12 / Django 6.1
 - [uv](https://docs.astral.sh/uv/)（パッケージ管理）
 - SQLite（既定。`DATABASES` を差し替えれば他の DB も利用可）
 - django-simple-history（モデルの変更履歴）
