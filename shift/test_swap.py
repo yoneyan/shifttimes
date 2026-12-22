@@ -206,6 +206,23 @@ class ShiftSwapTests(TestCase):
             self.client.force_login(user)
             self.assertEqual(len(self.client.get(self.url).context["rows"]), count)
 
+    def test_cannot_approve_after_the_assignment_moved_to_another_group(self):
+        self._create()
+        self._post(self.other, "accept")
+        ShiftAssignment.objects.update(group=Group.objects.create(name="other-shop", name_jp="別店舗"))
+        self._post(self.admin_user, "approve")
+
+        self.assertEqual((self._status(), self._owner()), ("accepted", self.member))
+
+    def test_result_does_not_reveal_an_unpublished_shift(self):
+        self._create()
+        ShiftAssignment.objects.update(is_published=False)
+        self._post(self.admin_user, "reject")
+
+        self.assertEqual(self._recipients(), ["member"])
+        self.assertNotIn(self.day.strftime("%Y/%m/%d"), mail.outbox[0].body)
+        self.assertNotIn("早番", mail.outbox[0].body)
+
     def test_status_cannot_be_edited_in_django_admin(self):
         self._create()
         staff = get_user_model().objects.create(
