@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.urls import path
 
-from . import billing_views, views
+from . import billing_views, deletion_views, views
 
 app_name = "custom_auth_group"
 urlpatterns = [
@@ -13,6 +13,11 @@ urlpatterns = [
         "<int:group_id>/members/<int:membership_id>/remove/",
         views.remove_member,
         name="remove_member",
+    ),
+    path(
+        "<int:group_id>/members/<int:membership_id>/delete/",
+        deletion_views.delete_member,
+        name="delete_member",
     ),
     path("<int:group_id>/leave/", views.leave_group, name="leave"),
     path("<int:group_id>/edit", views.edit_group, name="edit"),

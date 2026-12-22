@@ -5,6 +5,12 @@
   <p class="text-muted small mb-0">{{ request.user.get_display_name }}</p>
 {% endblock %}
 {% block content %}
+  {% if request.user.account_deletion %}
+    <div class="alert alert-warning">
+      {{ request.user.account_deletion.scheduled_for|date:'Y年n月j日' }} にこのアカウントを削除する予定です。
+      <a class="alert-link" href="{% url 'custom_auth:delete_account' %}">確認・取り消し</a>
+    </div>
+  {% endif %}
   <div class="card mb-4">
     <div class="card-body">
       <h2 class="h6 mb-1">{{ user.username_jp }}</h2>
@@ -47,6 +53,12 @@
     <p class="text-muted small mb-3">認証アプリを登録すると、ログイン時の確認コードが使えます。</p>
     <a class="btn btn-outline-secondary" href="{% url 'custom_auth:list_two_auth' %}">
       <i class="bi bi-shield-lock me-1"></i>2段階認証の設定
+    </a>
+  </section>
+
+  <section class="border-top pt-3 mt-4">
+    <a class="btn btn-outline-danger btn-sm" href="{% url 'custom_auth:delete_account' %}">
+      <i class="bi bi-trash me-1"></i>アカウントの削除（退会）
     </a>
   </section>
 {% endblock content %}

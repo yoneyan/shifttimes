@@ -274,3 +274,34 @@ class SignUpForm(forms.Form):
             email=self.cleaned_data["email"],
             password=self.cleaned_data["password1"],
         )
+
+
+class AccountDeletionForm(forms.Form):
+    """完全削除の確認。対象のユーザ名と、操作する人のパスワードを入力してもらう"""
+
+    LATER = "later"
+    NOW = "now"
+
+    timing = forms.ChoiceField(choices=((LATER, "30日後"), (NOW, "すぐに")))
+    username = forms.CharField(widget=forms.TextInput(attrs={"class": "form-control", "autocomplete": "off"}))
+    password = forms.CharField(
+        strip=False,
+        widget=forms.PasswordInput(attrs={"class": "form-control", "autocomplete": "current-password"}),
+    )
+
+    def __init__(self, *args, actor, target, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.actor = actor
+        self.target = target
+
+    def clean_username(self):
+        username = self.cleaned_data["username"]
+        if username != self.target.username:
+            raise forms.ValidationError("ユーザ名が一致しません。")
+        return username
+
+    def clean_password(self):
+        password = self.cleaned_data["password"]
+        if not self.actor.check_password(password):
+            raise forms.ValidationError("パスワードが違います。")
+        return password

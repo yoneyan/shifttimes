@@ -1,3 +1,6 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from django.conf import settings
 from slack_sdk import WebhookClient
 
@@ -14,7 +17,22 @@ def _display_value(field_name, value):
     return value
 
 
+_muted = ContextVar("notify_muted", default=False)
+
+
+@contextmanager
+def muted():
+    """この中では運営向けの通知を送らない（個人情報を消す処理で、消す内容を通知に残さないため）"""
+    token = _muted.set(True)
+    try:
+        yield
+    finally:
+        _muted.reset(token)
+
+
 def _get_webhook_client():
+    if _muted.get():
+        return None
     webhook_url = getattr(settings, "SLACK_WEBHOOK_URL_LOG", "")
     if not webhook_url:
         return None
@@ -38,6 +56,13 @@ def notify_delete_db(model_name: str, instance):
             }
         ],
     )
+
+
+def notify_account_erased(user_id):
+    client = _get_webhook_client()
+    if client is None:
+        return
+    client.send(text="アカウントを完全に削除しました (ユーザ ID: %d)" % user_id)
 
 
 def notify_insert_db(model_name: str, instance):

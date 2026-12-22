@@ -622,3 +622,22 @@ class LineAccount(models.Model):
 
     def __str__(self):
         return f"{self.user.username}: {self.display_name or self.line_user_id}"
+
+
+class AccountDeletion(models.Model):
+    """アカウントの完全削除の予約（実行は ``delete_scheduled_accounts`` コマンド）"""
+
+    created_at = models.DateTimeField("作成日", default=timezone.now)
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, related_name="account_deletion", verbose_name="削除するユーザ"
+    )
+    scheduled_for = models.DateField("削除予定日", db_index=True)
+    # グループ管理者が予約したときのグループ。本人の退会なら空
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, blank=True, null=True, verbose_name="予約したグループ")
+
+    class Meta:
+        verbose_name = "アカウント削除の予約"
+        verbose_name_plural = "アカウント削除の予約"
+
+    def __str__(self):
+        return "%s: %s" % (self.user.username, self.scheduled_for)

@@ -87,6 +87,8 @@ uv run python manage.py runserver --settings=shifttimes.develop_settings
 
 ## 定期実行
 
+### 提出期限のリマインド
+
 シフト提出期限のリマインドを Slack へ送るコマンドがあります。cron や systemd timer
 から 1 日 1 回呼んでください（呼ばない限りリマインドは送られません）。
 
@@ -102,10 +104,20 @@ uv run python manage.py send_shift_reminders
 提出期限 1 件につき 1 回だけ送信し、送信済みかどうかは `ShiftDeadline.reminder_sent_at`
 で判定します。何日前に送るかはグループごとに Slack 通知設定で指定します。
 
-cron の例（毎朝 9 時）:
+### 予約したアカウント削除の実行
+
+「30 日後に削除」で予約されたアカウントを完全に削除します。1 日 1 回呼んでください
+（呼ばない限り、予約日を過ぎても削除されません）。`--dry-run` で対象だけを確認できます。
+
+```bash
+uv run python manage.py delete_scheduled_accounts
+```
+
+### cron の例
 
 ```
 0 9 * * * cd /srv/shifttimes && /usr/local/bin/uv run python manage.py send_shift_reminders
+0 3 * * * cd /srv/shifttimes && /usr/local/bin/uv run python manage.py delete_scheduled_accounts
 ```
 
 ## テスト

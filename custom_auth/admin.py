@@ -2,7 +2,8 @@ from django.conf import settings
 from django.contrib import admin
 from simple_history.admin import SimpleHistoryAdmin
 
-from custom_auth.models import Group, LineAccount, TOTPDevice, User, UserActivateToken
+from custom_auth import account_deletion
+from custom_auth.models import AccountDeletion, Group, LineAccount, TOTPDevice, User, UserActivateToken
 
 
 class TermInlineUserAdmin(admin.TabularInline):
@@ -41,6 +42,14 @@ class User(SimpleHistoryAdmin):
     )
 
     inlines = (TermInlineUserAdmin,)
+
+    # 標準の削除では変更履歴に個人情報が残るため、完全削除の処理を使う
+    def delete_model(self, request, obj):
+        account_deletion.erase_user(obj)
+
+    def delete_queryset(self, request, queryset):
+        for user in queryset:
+            account_deletion.erase_user(user)
 
     def get_groups(self, obj):
         return "\n".join([p.groups for p in obj.group.all()])
@@ -191,3 +200,10 @@ class LineAccount(SimpleHistoryAdmin):
         "created_at",
         "updated_at",
     )
+
+
+@admin.register(AccountDeletion)
+class AccountDeletionAdmin(admin.ModelAdmin):
+    list_display = ("user", "scheduled_for", "group", "created_at")
+    list_filter = ("scheduled_for",)
+    readonly_fields = ("created_at",)

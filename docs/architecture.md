@@ -131,6 +131,7 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `` | `custom_auth:index` |
 | `password` | `custom_auth:password_change` |
 | `email` | `custom_auth:email_change` |
+| `delete` | `custom_auth:delete_account` |
 | `edit` | `custom_auth:edit_profile` |
 | `line` | `custom_auth:line_account` |
 | `two_auth` | `custom_auth:list_two_auth` |
@@ -144,6 +145,7 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `<id>/` | `list` | メンバー |
 | `add/` | `add` | ログイン（`allow_group_add` が必要） |
 | `<id>/members/` | `members` | メンバー（メールは管理者のみ表示） |
+| `<id>/members/<id>/delete/` | `delete_member` | 管理者 |
 | `<id>/edit` | `edit` | メンバー（更新は管理者） |
 | `<id>/permission` | `permission` | メンバー（変更は管理者） |
 | `<id>/admin/` | `admin_home` | 管理者 |
@@ -215,6 +217,13 @@ if not user_group or not user_group.is_admin:
 グループごとにオン・オフできる機能は `shift/features.py` の `FEATURES` で管理します。
 ビューには `@features.require_feature(...)` を付け、導線は `features.enabled_features()` などで
 出し分けます。前提の機能（`requires`）が無効なら、設定がオンでも使えません。
+
+### 個人情報の削除
+
+アカウントの完全削除は `custom_auth/account_deletion.py` にまとめています。`User` への
+`CASCADE` の外部キーを持つモデルは自動で対象になり、simple_history の履歴と管理画面の
+操作ログも消えます。外部キー以外の形で個人情報（名前の写しなど）を持つモデルを足すときは、
+ここでの削除も足してください。データベースのバックアップは対象外です。
 
 ### 動作モードの出し分け
 
