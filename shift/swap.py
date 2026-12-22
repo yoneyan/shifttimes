@@ -163,10 +163,16 @@ def approve(group, actor, request_id):
     """管理者が承認し、シフトの担当者を入れ替える"""
     with _locked(group) as memberships:
         _require_admin(memberships, actor)
+        # create() と同じ 確定シフト → 申請 の順にロックする（逆順だとデッドロックしうる）
+        assignment = (
+            ShiftAssignment.objects.select_for_update(of=("self",))
+            .select_related("time_slot")
+            .filter(swap_requests__group=group, swap_requests__id=request_id)
+            .first()
+        )
         swap = _get_request(group, request_id, ShiftSwapRequest.ACCEPTED)
         if swap.accepted_by_id not in memberships:
             raise SwapError("引き受けた人がグループから外れています。却下してください。")
-        assignment = ShiftAssignment.objects.select_for_update().get(id=swap.assignment_id)
         _check_assignment(assignment, group, swap.requester_id)
         _check_free(swap.accepted_by, assignment, include_unpublished=True)
         assignment.user = swap.accepted_by
