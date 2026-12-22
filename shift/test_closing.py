@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from custom_auth.account_deletion import erase_user
 from custom_auth.models import Group, UserGroup
 from shift import closing
 from shift.models import (
@@ -127,7 +128,7 @@ class AttendanceClosingTests(TestCase):
         self._admin("return", self.member, note="休憩が抜けています")
         self.assertEqual(self._status(), AttendanceApproval.RETURNED)
         self.assertEqual(self._edit(self.member), time(10))
-        self.assertEqual([m.bcc for m in mail.outbox], [["member@example.com"]] * 2)
+        self.assertEqual([m.to for m in mail.outbox], [["member@example.com"]] * 2)
         self.assertIn("休憩が抜けています", mail.outbox[1].body)
         page = self.client.get(self.attendance_url, {"month": self.month_value})
         self.assertContains(page, "休憩が抜けています")
@@ -165,6 +166,30 @@ class AttendanceClosingTests(TestCase):
 
         self.assertEqual(self._status(self.member), AttendanceApproval.APPROVED)
         self.assertIsNone(self._status(self.other))
+
+    def test_submitted_count_ignores_people_who_are_no_longer_listed(self):
+        self._submit()
+        self._submit(self.other)  # 勤怠がないので提出されない
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(self.closing_url, {"month": self.month_value}).context["submitted_count"], 1)
+
+        UserGroup.objects.filter(user=self.member).delete()
+        AttendanceRecord.objects.filter(user=self.member).delete()
+        self.assertEqual(self.client.get(self.closing_url, {"month": self.month_value}).context["submitted_count"], 0)
+
+    def test_erasing_an_admin_clears_the_id_but_keeps_the_history(self):
+        self._submit()
+        self._admin("approve", self.member)
+        self._admin("close")
+        admin_id = self.admin_user.id
+        erase_user(self.admin_user)
+
+        for history, name in (
+            (AttendanceApproval.history, "reviewed_by"),
+            (AttendanceClosing.history, "closed_by"),
+        ):
+            self.assertTrue(history.exists())
+            self.assertFalse(history.filter(**{"%s_id" % name: admin_id}).exists())
 
     def test_close_requires_all_approved_and_locks_everyone(self):
         self._record(self.other, self.day)

@@ -120,7 +120,9 @@ def attendance_closing(request, group_id):
         "rows": rows,
         "closing": AttendanceClosing.objects.filter(group=group, month=month_from).select_related("closed_by").first(),
         "unapproved_count": unapproved_count,
-        "submitted_count": sum(1 for approval in approvals.values() if approval.status == AttendanceApproval.SUBMITTED),
+        "submitted_count": sum(
+            1 for row in rows if row["approval"] and row["approval"].status == AttendanceApproval.SUBMITTED
+        ),
         "can_close": not unapproved_count and month_to < today,
         "month_ended": month_to < today,
         "note_max_length": _NOTE_MAX_LENGTH,

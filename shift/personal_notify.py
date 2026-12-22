@@ -3,26 +3,28 @@
 グループの Slack 通知（``shift.slack``）とは別に、本人が選んだ方法で届ける。
 送信に失敗しても画面の操作は止めない方針なので、失敗はログに残して例外は外に出さない。
 
-リクエストの処理中に送るため、人数が増えても通信の回数が増えないよう、
-同じ内容をまとめて送る（メールは BCC、LINE は multicast）。
+リクエストの処理中に送るため、メールは 1 つの接続を使い回し、LINE は multicast でまとめて送る。
 """
 
 import logging
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from django.conf import settings
-from django.core.mail import EmailMessage
+from django.core import mail
+from django.db.models import Q
 from django.urls import reverse
+from django.utils import timezone
 
 from custom_auth import line
 from custom_auth.models import LineAccount, NotificationPreference
 from shift import slack
-from shift.models import ReminderDelivery
+from shift.models import ReminderDelivery, ShiftDeadline
 
 logger = logging.getLogger(__name__)
 
-# 1 通のメールに指定できる宛先の数は、メールサーバ側で制限されていることが多い
-MAIL_CHUNK_SIZE = 50
+# リマインドの実行がこの時間を過ぎても終わらなければ、途中で落ちたとみなして次の実行に譲る
+CLAIM_TIMEOUT = timedelta(hours=1)
 
 DEADLINE = "deadline"
 PUBLISHED = "published"
@@ -33,23 +35,34 @@ EMAIL = "email"
 LINE = "line"
 
 
-def _chunks(items, size):
-    for start in range(0, len(items), size):
-        yield items[start : start + size]
-
-
 def _send_mails(addresses, subject, body):
-    """メールを送り、送れた宛先の集合を返す"""
+    """メールを 1 人ずつ送り、送れた宛先の集合を返す
+
+    まとめて BCC で送ると、一部の宛先だけをサーバに断られても分からない。1 つの接続を使い回し、
+    つながらないときは全員を待たずにあきらめる。
+    """
     sent = set()
-    for chunk in _chunks(addresses, MAIL_CHUNK_SIZE):
+    if not addresses:
+        return sent
+    try:
+        connection = mail.mailers.default
+        connection.open()
+    except Exception:
+        logger.exception("個人通知のメールサーバに接続できませんでした")
+        return sent
+    try:
+        for address in addresses:
+            try:
+                message = mail.EmailMessage(subject, body, settings.DEFAULT_FROM_EMAIL, [address])
+                if connection.send_messages([message]):
+                    sent.add(address)
+            except Exception:
+                logger.exception("個人通知のメールを送信できませんでした")
+    finally:
         try:
-            # ほかの人のアドレスが見えないよう BCC で送る
-            EmailMessage(
-                subject, body, settings.DEFAULT_FROM_EMAIL, bcc=chunk, headers={"To": "undisclosed-recipients:;"}
-            ).send()
-            sent.update(chunk)
+            connection.close()
         except Exception:
-            logger.exception("個人通知のメールを送信できませんでした")
+            logger.exception("メールサーバとの接続を閉じられませんでした")
     return sent
 
 
@@ -102,28 +115,45 @@ def send(users, kind, subject, lines, exclude=frozenset()):
     return result
 
 
+def _claim_reminder(deadline):
+    """この期限のリマインドを送る権利を取る。ほかの実行が送っている途中か、送信済みなら False"""
+    now = timezone.now()
+    return bool(
+        ShiftDeadline.objects.filter(pk=deadline.pk, personal_reminder_sent_at__isnull=True)
+        .filter(Q(personal_reminder_claimed_at__isnull=True) | Q(personal_reminder_claimed_at__lt=now - CLAIM_TIMEOUT))
+        .update(personal_reminder_claimed_at=now)
+    )
+
+
 def notify_deadline_reminder(group, deadline, days_left):
     """シフト希望が未提出の人へ、提出期限が近いことを知らせる。全員に送れたら True
 
     一部の人に送れなかったときは、次に呼ばれたときに送れなかった人だけへ送り直す。
+    同時に呼ばれても二重に送らないよう、送る前に期限ごとの権利を取る。送信中は DB をロックしない。
     """
-    delivered = set(ReminderDelivery.objects.filter(deadline=deadline).values_list("user_id", "channel"))
-    result = send(
-        slack.unsubmitted_members(group, deadline.period_start, deadline.period_end),
-        DEADLINE,
-        "[%s] シフト希望の提出期限が近づいています" % group.name_jp,
-        [
-            slack._period_line(deadline.period_start, deadline.period_end, deadline.deadline_date),
-            "本日が提出期限です。" if days_left <= 0 else "提出期限まであと%d日です。" % days_left,
-            "入力はこちら: %s" % slack.shift_entry_url(group),
-        ],
-        exclude=delivered,
-    )
-    ReminderDelivery.objects.bulk_create(
-        [ReminderDelivery(deadline=deadline, user_id=user_id, channel=channel) for user_id, channel in result.sent],
-        ignore_conflicts=True,
-    )
-    return not result.failed
+    if not _claim_reminder(deadline):
+        return False
+    try:
+        # 直前の実行が送れたぶんを見落とさないよう、権利を取ってから読む
+        delivered = set(ReminderDelivery.objects.filter(deadline=deadline).values_list("user_id", "channel"))
+        result = send(
+            slack.unsubmitted_members(group, deadline.period_start, deadline.period_end),
+            DEADLINE,
+            "[%s] シフト希望の提出期限が近づいています" % group.name_jp,
+            [
+                slack._period_line(deadline.period_start, deadline.period_end, deadline.deadline_date),
+                "本日が提出期限です。" if days_left <= 0 else "提出期限まであと%d日です。" % days_left,
+                "入力はこちら: %s" % slack.shift_entry_url(group),
+            ],
+            exclude=delivered,
+        )
+        ReminderDelivery.objects.bulk_create(
+            [ReminderDelivery(deadline=deadline, user_id=user_id, channel=channel) for user_id, channel in result.sent],
+            ignore_conflicts=True,
+        )
+        return not result.failed
+    finally:
+        ShiftDeadline.objects.filter(pk=deadline.pk).update(personal_reminder_claimed_at=None)
 
 
 def notify_shift_published(group, users, month):
