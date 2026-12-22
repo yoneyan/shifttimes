@@ -191,6 +191,21 @@ class ShiftSwapTests(TestCase):
         self.assertFalse(ShiftSwapRequest.history.filter(accepted_by_id=other_id).exists())
         self.assertIn("シフト交代が募集中に戻りました", " ".join(message.subject for message in mail.outbox))
 
+    def test_erasing_the_taker_directly_also_keeps_the_request(self):
+        """Django 管理画面からの削除は erase_user を直接呼ぶ"""
+        self._create()
+        self._post(self.other, "accept")
+        account_deletion.erase_user(self.other)
+
+        self.assertEqual(self._status(), "open")
+
+    def test_unpublished_assignment_is_hidden_from_members(self):
+        self._create()
+        ShiftAssignment.objects.filter(id=self.assignment.id).update(is_published=False)
+        for user, count in ((self.member, 0), (self.other, 0), (self.admin_user, 1)):
+            self.client.force_login(user)
+            self.assertEqual(len(self.client.get(self.url).context["rows"]), count)
+
     def test_status_cannot_be_edited_in_django_admin(self):
         self._create()
         staff = get_user_model().objects.create(
