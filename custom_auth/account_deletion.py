@@ -6,6 +6,7 @@
 """
 
 import logging
+import re
 from datetime import timedelta
 
 from django.apps import apps
@@ -58,8 +59,28 @@ def _history_model(model):
     return getattr(model, manager_name).model if manager_name else None
 
 
+def _known_usernames(user):
+    """本人が使ってきたユーザ名（今は別の人が使っているものを除く）"""
+    names = {user.username, *User.history.filter(id=user.pk).values_list("username", flat=True)}
+    return names - set(User.objects.filter(username__in=names).exclude(pk=user.pk).values_list("username", flat=True))
+
+
+def _erase_logs_by_name(model, usernames):
+    """履歴を持たないモデルの操作ログを、表示名に含まれるユーザ名で消す
+
+    先に削除された行（無効にした認証アプリなど）は、本人のものだったかを ID からたどれない。
+    これらのモデルの ``__str__`` は「7[ユーザ名]」「ユーザ名: …」の形なので、それに合わせて探す。
+    """
+    logs = LogEntry.objects.filter(content_type=ContentType.objects.get_for_model(model))
+    for username in usernames:
+        pattern = re.compile(r"(^|\[)%s($|\]|: )" % re.escape(username))
+        matched = logs.filter(object_repr__contains=username).values_list("pk", "object_repr")
+        logs.filter(pk__in=[pk for pk, object_repr in matched if pattern.search(object_repr)]).delete()
+
+
 def _erase(user):
     user_id = user.pk
+    usernames = _known_usernames(user)
     targets = []
     for model, name in _user_rows():
         ids = set(model._base_manager.filter(**{name: user_id}).values_list("pk", flat=True))
@@ -78,6 +99,8 @@ def _erase(user):
     for model, history, history_name, ids in targets:
         if history:
             history.objects.filter(**{history_name: user_id}).delete()
+        else:
+            _erase_logs_by_name(model, usernames)
         content_type = ContentType.objects.get_for_model(model)
         ids = [str(pk) for pk in ids]
         for start in range(0, len(ids), 500):
@@ -124,9 +147,10 @@ def _lock(user_id, group=None, actor=None):
     user = User.objects.select_for_update().filter(pk=user_id).first()
     if user is None:
         raise AccountDeletionError("対象のユーザが見つかりません。")
-    if actor is not None:
+    if group is not None:
+        # 予約したあとにグループから抜けた人を、元のグループの予約で消さない
         in_group = [m for m in memberships if m.group_id == group.id]
-        if not any(m.user_id == actor.id and m.is_admin for m in in_group):
+        if actor is not None and not any(m.user_id == actor.id and m.is_admin for m in in_group):
             raise AccountDeletionError("このグループの管理者権限がありません。")
         if not any(m.user_id == user_id for m in in_group):
             raise AccountDeletionError("対象のメンバーが見つかりません。")
@@ -159,25 +183,29 @@ def _group_admin_emails(user):
 def delete_now(user_id, group=None, actor=None):
     """すぐに完全削除する。group と actor は、グループ管理者がメンバーを削除するときに渡す"""
     with transaction.atomic():
-        user = _lock(user_id, group, actor)
-        email = user.email
-        name = user.get_display_name()
-        admin_emails = [] if actor else _group_admin_emails(user)
-        erase_user(user)
+        return _delete_locked(_lock(user_id, group, actor), by_admin=actor is not None)
 
-        def send():
-            _send_mail(
-                "アカウントを削除しました",
-                "%s 様\n\nアカウントと、登録されていたシフト・勤怠などのデータを完全に削除しました。" % name,
-                [email],
-            )
-            _send_mail(
-                "メンバーが退会しました",
-                "%s さんが退会し、シフト・勤怠を含むデータが完全に削除されました。" % name,
-                admin_emails,
-            )
 
-        transaction.on_commit(send, robust=True)
+def _delete_locked(user, by_admin):
+    """ロックと確認を済ませたユーザを削除し、完了を知らせる（トランザクションの中で呼ぶ）"""
+    email = user.email
+    name = user.get_display_name()
+    admin_emails = [] if by_admin else _group_admin_emails(user)
+    erase_user(user)
+
+    def send():
+        _send_mail(
+            "アカウントを削除しました",
+            "%s 様\n\nアカウントと、登録されていたシフト・勤怠などのデータを完全に削除しました。" % name,
+            [email],
+        )
+        _send_mail(
+            "メンバーが退会しました",
+            "%s さんが退会し、シフト・勤怠を含むデータが完全に削除されました。" % name,
+            admin_emails,
+        )
+
+    transaction.on_commit(send, robust=True)
     return name
 
 
@@ -218,8 +246,15 @@ def schedule(user_id, group=None, actor=None):
 
 def run_scheduled(deletion_id):
     """予約した削除を実行する。直前に取り消されていれば None を返す"""
+    deletion = AccountDeletion.objects.select_related("group").filter(pk=deletion_id).first()
+    if deletion is None:
+        return None
     with transaction.atomic():
-        deletion = AccountDeletion.objects.select_for_update().filter(pk=deletion_id).first()
-        if deletion is None or deletion.scheduled_for > timezone.now().date():
+        # 即時削除と同じ 所属 → ユーザ → 予約 の順にロックする（逆順だとデッドロックしうる）
+        user = _lock(deletion.user_id, deletion.group)
+        due = AccountDeletion.objects.select_for_update().filter(
+            pk=deletion_id, scheduled_for__lte=timezone.now().date()
+        )
+        if not due.exists():
             return None
-        return delete_now(deletion.user_id, group=deletion.group)
+        return _delete_locked(user, by_admin=deletion.group is not None)
