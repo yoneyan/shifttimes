@@ -207,6 +207,17 @@ class AccountDeletionTests(TestCase):
         self.assertIn("削除できませんでした", err)
         self.assertTrue(User.objects.filter(id=self.member.id).exists())
 
+    def test_cancel_checks_the_current_admin_and_reservation(self):
+        AccountDeletion.objects.create(user=self.member, scheduled_for=self.today, group=self.group)
+        with self.assertRaises(account_deletion.AccountDeletionError):
+            account_deletion.cancel(self.member.id, group=self.group, actor=self.other)
+        self.assertTrue(AccountDeletion.objects.exists())
+
+        # 本人の申請に置き換わっていたら、管理者には取り消せない
+        AccountDeletion.objects.update(group=None)
+        self.assertFalse(account_deletion.cancel(self.member.id, group=self.group, actor=self.admin_user))
+        self.assertTrue(account_deletion.cancel(self.member.id))
+
     def test_last_admin_and_staff_cannot_delete_themselves(self):
         self._post(self.self_url, self.admin_user, self.admin_user)
         self.assertTrue(User.objects.filter(id=self.admin_user.id).exists())
