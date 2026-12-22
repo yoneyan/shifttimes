@@ -73,6 +73,14 @@ class FeatureSettingTests(TestCase):
         # 前提の確定シフトがオフなら、予実比較も使えない
         self.assertFalse(features.is_enabled(self.group, features.COMPARE))
 
+    def test_empty_post_turns_everything_off(self):
+        FeatureSetting.objects.create(group=self.group, assignment_enabled=True, compare_enabled=True)
+        self.client.force_login(self.admin_user)
+
+        self.client.post(self.settings_url, {})
+
+        self.assertFalse(FeatureSetting.objects.get().assignment_enabled)
+
     def test_only_group_admin_can_change_settings(self):
         for user in (self.member, self.outsider):
             self.client.force_login(user)

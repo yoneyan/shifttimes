@@ -70,6 +70,15 @@ class AccountDeletionTests(TestCase):
     def test_immediate_deletion_leaves_no_trace_of_the_user(self):
         for user in (self.member, self.other):
             self._create_data(user)
+        # 履歴のないモデルは、先に消された行の操作ログも名前で探して消す
+        for object_repr in ("7[member]", "8[member2]"):
+            LogEntry.objects.create(
+                user=self.admin_user,
+                content_type=ContentType.objects.get_for_model(TOTPDevice),
+                object_id="999",
+                object_repr=object_repr,
+                action_flag=CHANGE,
+            )
         user_id = self.member.id
 
         response = self._post(self.self_url, self.member, self.member)
@@ -86,7 +95,7 @@ class AccountDeletionTests(TestCase):
         # 他の人のデータと履歴は残る（操作ログも、本人のぶんだけが消える）
         self.assertEqual(AttendanceRecord.objects.get().user_id, self.other.id)
         self.assertTrue(User.history.filter(id=self.other.id).exists())
-        self.assertEqual(LogEntry.objects.get().object_repr, str(self.other))
+        self.assertEqual(set(LogEntry.objects.values_list("object_repr", flat=True)), {str(self.other), "8[member2]"})
 
     def test_group_admins_are_told_when_a_member_leaves(self):
         self._post(self.self_url, self.member, self.member)
@@ -156,6 +165,18 @@ class AccountDeletionTests(TestCase):
 
         self.assertEqual(err.count("削除できませんでした"), 2)
         self.assertEqual(User.objects.count(), 3)
+
+    def test_reservation_by_group_is_void_after_leaving_the_group(self):
+        AccountDeletion.objects.create(user=self.member, scheduled_for=self.today, group=self.group)
+        self.client.force_login(self.member)
+        self.client.post(reverse("custom_auth_group:leave", args=[self.group.id]))
+        self.assertFalse(AccountDeletion.objects.exists())
+
+        # 管理画面などで所属だけが消えていても、元のグループの予約では削除しない
+        AccountDeletion.objects.create(user=self.member, scheduled_for=self.today, group=self.group)
+        _, err = self._run_command()
+        self.assertIn("削除できませんでした", err)
+        self.assertTrue(User.objects.filter(id=self.member.id).exists())
 
     def test_last_admin_and_staff_cannot_delete_themselves(self):
         self._post(self.self_url, self.admin_user, self.admin_user)

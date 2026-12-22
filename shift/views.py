@@ -1018,6 +1018,15 @@ def schedule_settings(request, group_id):
         if deadline_form.is_valid():
             cleaned = deadline_form.cleaned_data
             # (group, period_start) は一意なので、同じ開始日の期限があればそれを更新する
+            current = ShiftDeadline.objects.filter(group=group, period_start=cleaned["period_start"]).first()
+            reset = {}
+            if current and (current.period_end, current.deadline_date) != (
+                cleaned["period_end"],
+                cleaned["deadline_date"],
+            ):
+                # 期限を動かしたらリマインドを送り直せるようにする（メモだけの変更では送り直さない）
+                reset = {"reminder_sent_at": None, "personal_reminder_sent_at": None}
+                current.reminder_deliveries.all().delete()
             saved_deadline, created = ShiftDeadline.objects.update_or_create(
                 group=group,
                 period_start=cleaned["period_start"],
@@ -1025,9 +1034,7 @@ def schedule_settings(request, group_id):
                     "period_end": cleaned["period_end"],
                     "deadline_date": cleaned["deadline_date"],
                     "note": cleaned["note"],
-                    # 期限を動かしたらリマインドを送り直せるようにする
-                    "reminder_sent_at": None,
-                    "personal_reminder_sent_at": None,
+                    **reset,
                 },
             )
             if deadline is not None and deadline.period_start != cleaned["period_start"]:

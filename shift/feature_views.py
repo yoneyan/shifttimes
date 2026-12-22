@@ -6,6 +6,7 @@ from django.shortcuts import redirect, render
 
 from shift import features
 from shift.forms import FeatureSettingForm
+from shift.models import FeatureSetting
 from shift.views import _get_group_for_user
 
 
@@ -13,7 +14,9 @@ from shift.views import _get_group_for_user
 def feature_settings(request, group_id):
     """管理者がオプション機能をグループごとにオン・オフする"""
     group = _get_group_for_user(request, group_id, require_admin=True)
-    form = FeatureSettingForm(request.POST or None, instance=features.get_setting(group))
+    # 初回の保存が重なっても一意制約に当たらないよう、先に行を作っておく
+    setting, _created = FeatureSetting.objects.get_or_create(group=group)
+    form = FeatureSettingForm(request.POST if request.method == "POST" else None, instance=setting)
     if request.method == "POST":
         if form.is_valid():
             form.save()

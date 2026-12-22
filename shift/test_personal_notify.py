@@ -1,3 +1,4 @@
+import http.client
 import json
 import urllib.error
 from datetime import time, timedelta
@@ -77,9 +78,9 @@ class PersonalNotifyTests(TestCase):
         NotificationPreference.objects.create(user=self.member, email_enabled=False)
         NotificationPreference.objects.create(user=self.other, notify_published=False)
 
-        self.assertTrue(self._send())
+        result = self._send()
 
-        self.assertEqual(mail.outbox, [])
+        self.assertEqual((result.sent, result.failed, mail.outbox), (set(), set(), []))
 
     def test_send_failure_does_not_stop_publishing(self):
         self._assign(self.member)
@@ -113,7 +114,10 @@ class PersonalNotifyTests(TestCase):
             mock.patch("custom_auth.line.urllib.request.urlopen", side_effect=urllib.error.URLError("down")),
             self.assertLogs("custom_auth.line", "WARNING"),
         ):
-            self.assertTrue(self._send([self.member]))
+            result = self._send([self.member])
+
+        self.assertEqual(result.sent, {(self.member.id, "email")})
+        self.assertEqual(result.failed, {(self.member.id, "line")})
 
         self.assertEqual(self._recipients(), ["member@example.com"])
 
@@ -165,6 +169,65 @@ class PersonalNotifyTests(TestCase):
 
         self._remind()
         self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(**LINE_SETTINGS)
+    def test_line_errors_never_escape(self):
+        body = mock.Mock(read=mock.Mock(side_effect=TimeoutError), close=mock.Mock())
+        errors = (
+            urllib.error.HTTPError(line.MULTICAST_URL, 500, "error", {}, body),
+            http.client.RemoteDisconnected("closed"),
+        )
+        for error in errors:
+            with (
+                mock.patch("custom_auth.line.urllib.request.urlopen", side_effect=error),
+                self.assertLogs("custom_auth.line", "WARNING"),
+            ):
+                self.assertEqual(line.multicast(["U"], "text"), set())
+
+    @override_settings(**LINE_SETTINGS)
+    def test_reminder_retry_goes_only_to_failed_deliveries(self):
+        LineAccount.objects.create(user=self.member, line_user_id="U-member")
+        ShiftDeadline.objects.create(
+            group=self.group, period_start=self.today, period_end=self.today, deadline_date=self.today
+        )
+        with (
+            mock.patch("custom_auth.line.urllib.request.urlopen", side_effect=OSError),
+            self.assertLogs("custom_auth.line", "WARNING"),
+        ):
+            self._remind()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIsNone(ShiftDeadline.objects.get().personal_reminder_sent_at)
+
+        with mock.patch("custom_auth.line.urllib.request.urlopen") as urlopen:
+            self._remind()
+            self._remind()
+
+        urlopen.assert_called_once()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIsNotNone(ShiftDeadline.objects.get().personal_reminder_sent_at)
+
+    def test_reminder_is_sent_again_only_when_dates_change(self):
+        deadline = ShiftDeadline.objects.create(
+            group=self.group, period_start=self.today, period_end=self.today, deadline_date=self.today
+        )
+        self._remind()
+        self.client.force_login(self.admin_user)
+        data = {
+            "action": "deadline",
+            "deadline_id": deadline.id,
+            "period_start": self.today,
+            "period_end": self.today,
+            "deadline_date": self.today,
+            "note": "メモだけ変更",
+        }
+        url = reverse("shift:schedule_settings", args=[self.group.id])
+        self.client.post(url, data)
+        self._remind()
+        self.assertEqual(len(mail.outbox), 1)
+
+        self.client.post(url, {**data, "deadline_date": self.today + timedelta(days=1)})
+        self._remind()
+        self.assertEqual(len(mail.outbox), 2)
 
     def test_settings_page(self):
         self.client.force_login(self.member)

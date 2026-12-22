@@ -31,7 +31,15 @@ from custom_auth.form import (
     SignUpForm,
     TwoAuthForm,
 )
-from custom_auth.models import LineAccount, NotificationPreference, TOTPDevice, User, UserActivateToken, UserGroup
+from custom_auth.models import (
+    AccountDeletion,
+    LineAccount,
+    NotificationPreference,
+    TOTPDevice,
+    User,
+    UserActivateToken,
+    UserGroup,
+)
 from shift import features
 from shift.models import AttendanceSetting, ShiftAssignment, SlackNotificationSetting
 
@@ -265,6 +273,8 @@ def _remove_membership(membership_id, group_id, actor_id=None):
         if target.is_admin and not any(m.is_admin and m.id != target.id for m in memberships):
             raise MembershipChangeError(_LAST_ADMIN_MESSAGE)
         target.delete()
+        # このグループの管理者が予約した完全削除は、グループを抜けたら無効にする
+        AccountDeletion.objects.filter(user_id=target.user_id, group_id=group_id).delete()
         # 今日以降の確定シフトは、外した人のぶんが残ると人数が足りているように見えるので消す
         ShiftAssignment.objects.filter(
             group_id=group_id, user_id=target.user_id, work_date__gte=timezone.now().date()
