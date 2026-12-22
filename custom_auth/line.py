@@ -15,6 +15,7 @@ ID トークンの検証は LINE の ``/oauth2/v2.1/verify`` に任せる。署�
 画面に出すため日本語で、LINE の応答本文はログにだけ残す。
 """
 
+import http.client
 import json
 import logging
 import secrets
@@ -156,11 +157,11 @@ def fetch_profile(code, nonce):
 
 
 def multicast(line_user_ids, text):
-    """LINE のメッセージを複数人へまとめて送る。1 回でも送れたら True（失敗はログに残す）
+    """LINE のメッセージを複数人へまとめて送る。送れた宛先の集合を返す（失敗はログに残す）
 
     公式アカウントを友だち追加していない人やブロックした人には、エラーにならず届かない。
     """
-    sent = False
+    sent = set()
     for start in range(0, len(line_user_ids), MULTICAST_MAX_RECIPIENTS):
         chunk = line_user_ids[start : start + MULTICAST_MAX_RECIPIENTS]
         request = urllib.request.Request(
@@ -172,11 +173,13 @@ def multicast(line_user_ids, text):
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS):
-                sent = True
-        except urllib.error.HTTPError as error:
-            body = error.read().decode("utf-8", errors="replace")
-            logger.warning("LINE multicast error: status=%s body=%s", error.code, body)
-        except (urllib.error.URLError, TimeoutError, ValueError) as error:
+            try:
+                with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS):
+                    sent.update(chunk)
+            except urllib.error.HTTPError as error:
+                body = error.read().decode("utf-8", errors="replace")
+                logger.warning("LINE multicast error: status=%s body=%s", error.code, body)
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            # 接続の切断や、エラー応答の本文を読む途中のタイムアウトも含む
             logger.warning("LINE multicast failed: %s", error)
     return sent

@@ -8,6 +8,7 @@
 """
 
 import logging
+from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.core.mail import EmailMessage
@@ -16,6 +17,7 @@ from django.urls import reverse
 from custom_auth import line
 from custom_auth.models import LineAccount, NotificationPreference
 from shift import slack
+from shift.models import ReminderDelivery
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,10 @@ MAIL_CHUNK_SIZE = 50
 DEADLINE = "deadline"
 PUBLISHED = "published"
 
+# 送る方法
+EMAIL = "email"
+LINE = "line"
+
 
 def _chunks(items, size):
     for start in range(0, len(items), size):
@@ -32,52 +38,76 @@ def _chunks(items, size):
 
 
 def _send_mails(addresses, subject, body):
-    sent = False
+    """メールを送り、送れた宛先の集合を返す"""
+    sent = set()
     for chunk in _chunks(addresses, MAIL_CHUNK_SIZE):
         try:
             # ほかの人のアドレスが見えないよう BCC で送る
             EmailMessage(
                 subject, body, settings.DEFAULT_FROM_EMAIL, bcc=chunk, headers={"To": "undisclosed-recipients:;"}
             ).send()
-            sent = True
+            sent.update(chunk)
         except Exception:
             logger.exception("個人通知のメールを送信できませんでした")
     return sent
 
 
-def send(users, kind, subject, lines):
-    """users のうち、kind の通知を受け取る設定の人へ送る。1 人以上に送れたか、送る相手がいなければ True"""
-    user_ids = {user.id for user in users if user.is_active}
-    if not user_ids:
-        return True
-    preferences = {pref.user_id: pref for pref in NotificationPreference.objects.filter(user_id__in=user_ids)}
-    recipients = [
-        (user, preferences.get(user.id) or NotificationPreference(user=user))
-        for user in {user.id: user for user in users if user.id in user_ids}.values()
-    ]
-    recipients = [(user, pref) for user, pref in recipients if getattr(pref, "notify_%s" % kind)]
+@dataclass
+class Result:
+    """送信の結果。どちらも (ユーザ ID, 方法) の集合"""
 
-    addresses = [user.email for user, pref in recipients if pref.email_enabled and user.email]
-    line_user_ids = []
+    sent: set = field(default_factory=set)
+    failed: set = field(default_factory=set)
+
+
+def send(users, kind, subject, lines, exclude=frozenset()):
+    """users のうち、kind の通知を受け取る設定の人へ送る
+
+    exclude には、すでに送れた (ユーザ ID, 方法) を渡す（失敗したぶんだけを送り直すとき）。
+    """
+    users = {user.id: user for user in users if user.is_active}
+    preferences = {pref.user_id: pref for pref in NotificationPreference.objects.filter(user_id__in=users)}
+    targets = {}
+    for user in users.values():
+        preference = preferences.get(user.id) or NotificationPreference(user=user)
+        if getattr(preference, "notify_%s" % kind):
+            targets[user.id] = preference
+
+    addresses = {
+        user_id: users[user_id].email
+        for user_id, preference in targets.items()
+        if preference.email_enabled and users[user_id].email and (user_id, EMAIL) not in exclude
+    }
+    line_user_ids = {}
     if line.messaging_enabled():
-        line_user_ids = list(
-            LineAccount.objects.filter(
-                user_id__in=[user.id for user, pref in recipients if pref.line_enabled]
-            ).values_list("line_user_id", flat=True)
-        )
-    if not addresses and not line_user_ids:
-        return True
+        line_user_ids = {
+            user_id: line_user_id
+            for user_id, line_user_id in LineAccount.objects.filter(
+                user_id__in=[user_id for user_id, preference in targets.items() if preference.line_enabled]
+            ).values_list("user_id", "line_user_id")
+            if (user_id, LINE) not in exclude
+        }
 
-    settings_url = slack._absolute_url(reverse("custom_auth:notifications"))
+    result = Result()
+    if not addresses and not line_user_ids:
+        return result
     body = "\n".join(lines)
-    mail_sent = _send_mails(addresses, subject, "%s\n\n通知の設定: %s" % (body, settings_url))
-    line_sent = line.multicast(line_user_ids, "%s\n%s" % (subject, body))
-    return mail_sent or line_sent
+    settings_url = slack._absolute_url(reverse("custom_auth:notifications"))
+    sent_addresses = _send_mails(list(addresses.values()), subject, "%s\n\n通知の設定: %s" % (body, settings_url))
+    sent_line_ids = line.multicast(list(line_user_ids.values()), "%s\n%s" % (subject, body))
+    for channel, destinations, sent in ((EMAIL, addresses, sent_addresses), (LINE, line_user_ids, sent_line_ids)):
+        for user_id, destination in destinations.items():
+            (result.sent if destination in sent else result.failed).add((user_id, channel))
+    return result
 
 
 def notify_deadline_reminder(group, deadline, days_left):
-    """シフト希望が未提出の人へ、提出期限が近いことを知らせる"""
-    return send(
+    """シフト希望が未提出の人へ、提出期限が近いことを知らせる。全員に送れたら True
+
+    一部の人に送れなかったときは、次に呼ばれたときに送れなかった人だけへ送り直す。
+    """
+    delivered = set(ReminderDelivery.objects.filter(deadline=deadline).values_list("user_id", "channel"))
+    result = send(
         slack.unsubmitted_members(group, deadline.period_start, deadline.period_end),
         DEADLINE,
         "[%s] シフト希望の提出期限が近づいています" % group.name_jp,
@@ -86,7 +116,13 @@ def notify_deadline_reminder(group, deadline, days_left):
             "本日が提出期限です。" if days_left <= 0 else "提出期限まであと%d日です。" % days_left,
             "入力はこちら: %s" % slack.shift_entry_url(group),
         ],
+        exclude=delivered,
     )
+    ReminderDelivery.objects.bulk_create(
+        [ReminderDelivery(deadline=deadline, user_id=user_id, channel=channel) for user_id, channel in result.sent],
+        ignore_conflicts=True,
+    )
+    return not result.failed
 
 
 def notify_shift_published(group, users, month):

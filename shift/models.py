@@ -596,3 +596,26 @@ class FeatureSetting(models.Model):
 
     def __str__(self):
         return str(self.group)
+
+
+class ReminderDelivery(models.Model):
+    """提出期限のリマインドを個人へ送れた記録（一部だけ失敗したときに、送れた人へ二重に送らないため）"""
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("deadline", "user", "channel"), name="reminder_delivery_unique"),
+        ]
+        verbose_name = "個人へのリマインドの送信記録"
+        verbose_name_plural = "個人へのリマインドの送信記録"
+
+    created_at = models.DateTimeField("送信日時", default=timezone.now)
+    deadline = models.ForeignKey(
+        ShiftDeadline, on_delete=models.CASCADE, related_name="reminder_deliveries", verbose_name="提出期限"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+", verbose_name="ユーザー"
+    )
+    channel = models.CharField("方法", max_length=10)
+
+    def __str__(self):
+        return "%s: %s" % (self.user.username, self.channel)
