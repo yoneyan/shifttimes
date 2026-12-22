@@ -5,6 +5,7 @@ from shift.models import (
     AttendanceRecord,
     AttendanceSetting,
     DateOpeningSchedule,
+    FeatureSetting,
     OpeningScheduleType,
     ShiftAssignment,
     ShiftDeadline,
@@ -178,5 +179,12 @@ class SlackNotificationSettingAdmin(SimpleHistoryAdmin):
         "updated_at",
     )
     list_filter = ("is_enabled", "notify_deadline_reminder", "notify_shift_confirmed", "notify_schedule_changed")
+    search_fields = ("group__name", "group__name_jp")
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(FeatureSetting)
+class FeatureSettingAdmin(SimpleHistoryAdmin):
+    list_display = ("group", "assignment_enabled", "compare_enabled", "updated_at")
     search_fields = ("group__name", "group__name_jp")
     readonly_fields = ("created_at", "updated_at")

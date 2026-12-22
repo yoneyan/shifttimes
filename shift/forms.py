@@ -4,6 +4,7 @@ from django.db.models import Q
 from shift.models import (
     AttendanceRecord,
     AttendanceSetting,
+    FeatureSetting,
     OpeningScheduleType,
     ShiftDeadline,
     SlackNotificationSetting,
@@ -129,6 +130,19 @@ class AttendanceSettingForm(forms.ModelForm):
         if not cleaned_data.get("allow_manual_input") and not cleaned_data.get("allow_clock_button"):
             raise forms.ValidationError("手動入力と出退勤ボタンの少なくとも一方を許可してください。")
         return cleaned_data
+
+
+class FeatureSettingForm(forms.ModelForm):
+    """グループごとのオプション機能の有効・無効"""
+
+    class Meta:
+        model = FeatureSetting
+        exclude = ("group", "created_at")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs["class"] = "form-check-input"
 
 
 class WorkTypeForm(forms.ModelForm):

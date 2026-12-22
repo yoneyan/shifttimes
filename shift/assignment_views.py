@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 
 from custom_auth.models import UserGroup
-from shift import compare, slack
+from shift import compare, features, slack
 from shift.models import (
     AttendanceRecord,
     AttendanceSetting,
@@ -209,10 +209,11 @@ def _publish(request, group, month_from, month_to, current_month):
 @login_required
 def assignment_index(request):
     """シフト作成のグループ選択"""
-    return _admin_group_landing(request, "シフト作成", "shift:assignment")
+    return _admin_group_landing(request, "シフト作成", "shift:assignment", feature=features.ASSIGNMENT)
 
 
 @login_required
+@features.require_feature(features.ASSIGNMENT)
 def assignment(request, group_id):
     """管理者向けのシフト作成（メンバー × 日付の表で、希望を見ながら勤務時間を割り当てる）"""
     group = _get_group_for_user(request, group_id, require_admin=True)
@@ -337,12 +338,14 @@ def assignment(request, group_id):
         "staffing": staffing,
         "has_requirements": any(required_counts.values()),
         "note_max_length": _NOTE_MAX_LENGTH,
+        "compare_enabled": features.is_enabled(group, features.COMPARE),
         **_month_nav_context(current_month, today),
     }
     return render(request, "shift/assignment.html", context)
 
 
 @login_required
+@features.require_feature(features.ASSIGNMENT)
 def assignment_member(request, group_id):
     """メンバー向けの確定シフト（自分のシフト一覧と、グループ全員の公開済みシフト表）"""
     group = _get_group_for_user(request, group_id)
@@ -452,6 +455,7 @@ def _following_records(group, records, date_to):
 
 
 @login_required
+@features.require_feature(features.COMPARE)
 def assignment_compare(request, group_id):
     """管理者向けの予実比較（公開済みの確定シフトと勤怠の食い違い）"""
     group = _get_group_for_user(request, group_id, require_admin=True)

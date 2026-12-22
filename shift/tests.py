@@ -16,6 +16,7 @@ from shift.models import (
     AttendanceRecord,
     AttendanceSetting,
     DateOpeningSchedule,
+    FeatureSetting,
     OpeningScheduleType,
     ShiftAssignment,
     ShiftDeadline,
@@ -2621,6 +2622,7 @@ class ShiftAssignmentTests(TestCase):
             username="outsider", username_jp="部外者", email="outsider@example.com", is_active=True
         )
         self.group = Group.objects.create(name="shop", name_jp="店舗")
+        FeatureSetting.objects.create(group=self.group, assignment_enabled=True, compare_enabled=True)
         self.other_group = Group.objects.create(name="other-shop", name_jp="別店舗")
         UserGroup.objects.create(user=self.member, group=self.group)
         UserGroup.objects.create(user=self.other, group=self.group)
@@ -2925,6 +2927,7 @@ class StaffingRequirementTests(TestCase):
             username="other", username_jp="同僚", email="other@example.com", is_active=True
         )
         self.group = Group.objects.create(name="shop", name_jp="店舗")
+        FeatureSetting.objects.create(group=self.group, assignment_enabled=True, compare_enabled=True)
         UserGroup.objects.create(user=self.admin_user, group=self.group, is_admin=True)
         UserGroup.objects.create(user=self.member, group=self.group)
         UserGroup.objects.create(user=self.other, group=self.group)
@@ -3098,6 +3101,7 @@ class ShiftCompareTests(TestCase):
             username="member", username_jp="メンバー", email="member@example.com", is_active=True
         )
         self.group = Group.objects.create(name="shop", name_jp="店舗")
+        FeatureSetting.objects.create(group=self.group, assignment_enabled=True, compare_enabled=True)
         UserGroup.objects.create(user=self.admin_user, group=self.group, is_admin=True)
         UserGroup.objects.create(user=self.member, group=self.group)
         AttendanceSetting.objects.create(group=self.group, is_enabled=True)

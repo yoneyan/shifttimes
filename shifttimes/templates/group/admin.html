@@ -42,9 +42,11 @@
       <a class="btn btn-outline-primary" href="{% url 'shift:summary' group.id %}">
         <i class="bi bi-grid-3x3-gap me-1"></i>シフト提出状況
       </a>
-      <a class="btn btn-outline-primary" href="{% url 'shift:assignment' group.id %}">
-        <i class="bi bi-calendar-check me-1"></i>シフト作成
-      </a>
+      {% if features.assignment %}
+        <a class="btn btn-outline-primary" href="{% url 'shift:assignment' group.id %}">
+          <i class="bi bi-calendar-check me-1"></i>シフト作成
+        </a>
+      {% endif %}
       <a class="btn btn-outline-primary" href="{% url 'shift:slack_settings' group.id %}">
         <i class="bi bi-slack me-1"></i>Slack通知{% if slack_setting.is_ready %}
           <span class="badge text-bg-success ms-1">有効</span>{% endif %}
@@ -68,9 +70,11 @@
       <a class="btn btn-outline-primary" href="{% url 'shift:attendance_summary' group.id %}">
         <i class="bi bi-stopwatch me-1"></i>勤怠集計
       </a>
-      <a class="btn btn-outline-primary" href="{% url 'shift:assignment_compare' group.id %}">
-        <i class="bi bi-clipboard-check me-1"></i>予実比較
-      </a>
+      {% if features.compare %}
+        <a class="btn btn-outline-primary" href="{% url 'shift:assignment_compare' group.id %}">
+          <i class="bi bi-clipboard-check me-1"></i>予実比較
+        </a>
+      {% endif %}
     </div>
   </section>
 
@@ -94,6 +98,9 @@
     <div class="d-flex flex-wrap gap-2">
       <a class="btn btn-outline-secondary" href="{% url 'custom_auth_group:edit' group.id %}">
         <i class="bi bi-pencil-square me-1"></i>グループ情報の編集
+      </a>
+      <a class="btn btn-outline-secondary" href="{% url 'shift:feature_settings' group.id %}">
+        <i class="bi bi-toggles me-1"></i>オプション機能
       </a>
       <a class="btn btn-outline-secondary" href="{% url 'custom_auth_group:permission' group.id %}">
         <i class="bi bi-people me-1"></i>権限設定

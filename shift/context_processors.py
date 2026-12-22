@@ -1,4 +1,5 @@
 from custom_auth.models import Group, UserGroup
+from shift import features
 from shift.models import AttendanceSetting
 
 ACTIVE_GROUP_STATUS = 1
@@ -10,6 +11,7 @@ def shift_admin_groups(request):
         return {
             "shift_admin_groups": [],
             "has_shift_admin_groups": False,
+            "has_assignment_admin_groups": False,
         }
 
     if user.is_staff:
@@ -27,6 +29,7 @@ def shift_admin_groups(request):
     return {
         "shift_admin_groups": groups,
         "has_shift_admin_groups": bool(groups),
+        "has_assignment_admin_groups": bool(features.enabled_group_ids(groups, features.ASSIGNMENT)),
     }
 
 

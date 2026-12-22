@@ -575,3 +575,23 @@ class SlackNotificationSetting(models.Model):
         if not self.webhook_url:
             return ""
         return "%s…%s" % (self.webhook_url[:34], self.webhook_url[-4:])
+
+
+class FeatureSetting(models.Model):
+    """グループごとのオプション機能の有効・無効（機能の一覧は ``shift.features.FEATURES``）"""
+
+    class Meta:
+        verbose_name = "オプション機能の設定"
+        verbose_name_plural = "オプション機能の設定"
+
+    created_at = models.DateTimeField("作成日", default=timezone.now, db_index=True)
+    updated_at = models.DateTimeField("更新日", auto_now=True)
+    group = models.OneToOneField(
+        "custom_auth.Group", on_delete=models.CASCADE, related_name="feature_setting", verbose_name="グループ"
+    )
+    assignment_enabled = models.BooleanField("確定シフト", default=False)
+    compare_enabled = models.BooleanField("予実比較", default=False)
+    history = HistoricalRecords()
+
+    def __str__(self):
+        return str(self.group)
