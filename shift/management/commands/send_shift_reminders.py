@@ -67,7 +67,7 @@ class Command(BaseCommand):
             if deadline.personal_reminder_sent_at is None:
                 self._remind(
                     deadline,
-                    "personal_reminder_sent_at",
+                    None,  # 送信済みの記録は notify_deadline_reminder が行う
                     "個人: %s" % label,
                     options["dry_run"],
                     lambda deadline=deadline, days_left=days_left: personal_notify.notify_deadline_reminder(
@@ -87,7 +87,8 @@ class Command(BaseCommand):
         if not send():
             self.stderr.write("送信できませんでした: %s" % label)
             return
-        setattr(deadline, sent_field, timezone.now())
-        deadline.save(update_fields=[sent_field, "updated_at"])
+        if sent_field:
+            setattr(deadline, sent_field, timezone.now())
+            deadline.save(update_fields=[sent_field, "updated_at"])
         self.sent_count += 1
         self.stdout.write(self.style.SUCCESS("送信しました: %s" % label))
