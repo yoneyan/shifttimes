@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from custom_auth import account_deletion
 from custom_auth.models import Group, UserGroup
 from shift.models import FeatureSetting, ShiftAssignment, ShiftSwapRequest, TimeSlot
 
@@ -159,7 +160,11 @@ class ShiftSwapTests(TestCase):
     def test_leaving_the_group_releases_requests(self):
         self._create()
         self._post(self.other, "accept")
-        self.client.post(reverse("custom_auth_group:leave", args=[self.group.id]))
+        mail.outbox = []
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("custom_auth_group:leave", args=[self.group.id]))
+        self.assertEqual(self._recipients(), ["member"])
+        self.assertIn("募集中に戻りました", mail.outbox[0].subject)
         request = ShiftSwapRequest.objects.get()
         self.assertEqual((request.status, request.accepted_by), ("open", None))
 
@@ -173,6 +178,29 @@ class ShiftSwapTests(TestCase):
         self.client.force_login(self.member)
         self.client.post(reverse("custom_auth_group:leave", args=[self.group.id]))
         self.assertFalse(ShiftSwapRequest.objects.exists())
+
+    def test_erasing_the_taker_keeps_the_request(self):
+        self._create()
+        self._post(self.other, "accept")
+        mail.outbox = []
+        other_id = self.other.id
+        with self.captureOnCommitCallbacks(execute=True):
+            account_deletion.delete_now(other_id)
+
+        self.assertEqual(self._status(), "open")
+        self.assertFalse(ShiftSwapRequest.history.filter(accepted_by_id=other_id).exists())
+        self.assertIn("シフト交代が募集中に戻りました", " ".join(message.subject for message in mail.outbox))
+
+    def test_status_cannot_be_edited_in_django_admin(self):
+        self._create()
+        staff = get_user_model().objects.create(
+            username="staff", email="staff@example.com", is_active=True, is_staff=True
+        )
+        self.client.force_login(staff)
+        url = reverse("admin:shift_shiftswaprequest_change", args=[ShiftSwapRequest.objects.get().id])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.post(url, {"status": "approved"}).status_code, 403)
+        self.assertEqual(self._status(), "open")
 
     def test_access_and_feature_toggle(self):
         self.client.force_login(self.outsider)

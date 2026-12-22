@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from custom_auth import line
-from custom_auth.models import LineAccount, NotificationPreference, User
+from custom_auth.models import LineAccount, NotificationPreference, User, UserGroup
 from shift import slack
 from shift.models import ReminderDelivery, ShiftDeadline
 
@@ -178,8 +178,12 @@ def notify_attendance_reviewed(group, users, month, approved, note=""):
     lines = ["%s年%s月の勤怠が%s。" % (month.year, month.month, result)]
     if note:
         lines.append("理由: %s" % note)
-    lines.append("確認はこちら: %s" % slack._absolute_url(path))
-    return send(users, ATTENDANCE, "[%s] 勤怠が%s" % (group.name_jp, result), lines)
+    subject = "[%s] 勤怠が%s" % (group.name_jp, result)
+    # グループを抜けた人は勤怠の画面を開けないので、リンクを付けない
+    member_ids = set(UserGroup.objects.filter(group=group, user__in=users).values_list("user_id", flat=True))
+    send([user for user in users if user.id not in member_ids], ATTENDANCE, subject, lines)
+    lines = [*lines, "確認はこちら: %s" % slack._absolute_url(path)]
+    return send([user for user in users if user.id in member_ids], ATTENDANCE, subject, lines)
 
 
 def _send_swap(swap, users, title, lines=()):
@@ -221,3 +225,12 @@ def notify_swap_closed(swap, result):
     """承認・却下・取り下げなどの結果を、申請した人と相手へ知らせる"""
     users = [user for user in (swap.requester, swap.accepted_by or swap.target) if user]
     return _send_swap(swap, users, "シフト交代が%s" % result)
+
+
+def notify_swap_released(swap):
+    """相手がグループを抜けたり退会したりしたことを、申請した人へ知らせる"""
+    result = "募集中に戻りました" if swap.status == swap.OPEN else "終了しました"
+    lines = ["相手がグループを抜けたため、%s。" % result]
+    if swap.status != swap.OPEN:
+        lines.append("交代が必要なときは、もう一度申請してください。")
+    return _send_swap(swap, [swap.requester], "シフト交代が%s" % result, lines)

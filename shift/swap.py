@@ -6,12 +6,14 @@
 """
 
 from contextlib import contextmanager
+from functools import partial
 
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from custom_auth.models import UserGroup
+from shift import personal_notify
 from shift.models import ShiftAssignment, ShiftSwapRequest
 
 
@@ -25,7 +27,7 @@ def _locked(group):
     with transaction.atomic():
         yield {
             membership.user_id: membership
-            for membership in UserGroup.objects.select_for_update()
+            for membership in UserGroup.objects.select_for_update(of=("self",))
             .filter(group=group)
             .order_by("id")
             .select_related("user")
@@ -183,13 +185,17 @@ def reject(group, actor, request_id):
 def release_member(group_id, user_id):
     """グループを抜けた人が相手になっている申請を片付ける（所属をロックした中で呼ぶ）
 
-    指名されていた申請は終わりにし、引き受けていただけの申請は募集中に戻す。
+    指名されていた申請は終わりにし、引き受けていただけの申請は募集中に戻して、申請した人へ知らせる。
     抜けた人自身の申請は、確定シフトの削除と一緒に消える。
     """
-    active = ShiftSwapRequest.objects.select_for_update(of=("self",)).filter(
-        group_id=group_id, status__in=ShiftSwapRequest.ACTIVE
+    active = (
+        ShiftSwapRequest.objects.select_for_update(of=("self",))
+        .select_related("group", "assignment__time_slot", "requester")
+        .filter(group_id=group_id, status__in=ShiftSwapRequest.ACTIVE)
+        .exclude(requester_id=user_id)
     )
     for swap in active.filter(Q(target_id=user_id) | Q(accepted_by_id=user_id)):
         swap.status = ShiftSwapRequest.REJECTED if swap.target_id == user_id else ShiftSwapRequest.OPEN
         swap.accepted_by = None
         swap.save()
+        transaction.on_commit(partial(personal_notify.notify_swap_released, swap), robust=True)

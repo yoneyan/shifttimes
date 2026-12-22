@@ -208,6 +208,13 @@ class AttendanceClosingAdmin(SimpleHistoryAdmin):
 
 @admin.register(ShiftSwapRequest)
 class ShiftSwapRequestAdmin(SimpleHistoryAdmin):
+    """状態だけを書き換えると確定シフトとずれるので、閲覧と削除だけができる"""
+
     list_display = ("group", "assignment", "requester", "accepted_by", "status", "updated_at")
     list_filter = ("group", "status")
-    readonly_fields = ("created_at", "updated_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

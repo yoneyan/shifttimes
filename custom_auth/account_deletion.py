@@ -20,6 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from custom_auth.models import AccountDeletion, Group, User, UserGroup
+from shift import swap
 from shifttimes import notify
 
 logger = logging.getLogger(__name__)
@@ -246,6 +247,9 @@ def _delete_locked(user, by_admin):
     email = user.email
     name = user.get_display_name()
     admin_emails = [] if by_admin else _group_admin_emails(user)
+    # 本人が引き受けていたほかの人の交代の申請は、一緒に消さずに募集中へ戻す
+    for group_id in user.usergroup_set.values_list("group_id", flat=True):
+        swap.release_member(group_id, user.id)
     erase_user(user)
 
     def send():
