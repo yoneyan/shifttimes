@@ -29,6 +29,7 @@ from custom_auth.form import (
     TwoAuthForm,
 )
 from custom_auth.models import TOTPDevice, User, UserActivateToken, UserGroup
+from shift import features
 from shift.models import AttendanceSetting, ShiftAssignment, SlackNotificationSetting
 
 
@@ -389,6 +390,7 @@ def group_admin_home(request, group_id: int):
         "can_add_member": group.can_add_member(),
         "attendance_setting": AttendanceSetting.objects.filter(group=group).first(),
         "slack_setting": SlackNotificationSetting.objects.filter(group=group).first(),
+        "features": features.enabled_features(group),
     }
     return render(request, "group/admin.html", context)
 

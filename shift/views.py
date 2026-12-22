@@ -15,7 +15,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 
 from custom_auth.models import Group, UserGroup
-from shift import slack
+from shift import features, slack
 from shift.forms import (
     OpeningScheduleTypeForm,
     ShiftDeadlineForm,
@@ -356,6 +356,8 @@ def index(request):
         AttendanceSetting.objects.filter(group__in=groups, is_enabled=True).values_list("group_id", flat=True)
     )
 
+    assignment_group_ids = features.enabled_group_ids(groups, features.ASSIGNMENT)
+
     group_cards = [
         {
             "group": group,
@@ -363,6 +365,7 @@ def index(request):
             "draft_count": draft_counts.get(group.id, 0),
             "deadline": _open_shift_period(group),
             "attendance_enabled": group.id in attendance_group_ids,
+            "assignment_enabled": group.id in assignment_group_ids,
         }
         for group in groups
     ]
@@ -776,10 +779,21 @@ def shift_confirm(request, group_id):
     )
 
 
-def _admin_group_landing(request, title, target_name):
+def _admin_group_landing(request, title, target_name, feature=None):
+    """管理しているグループを選ぶ画面。feature を渡すと、そのオプション機能が有効なグループだけを出す"""
     groups = _admin_groups_for_user(request.user)
     if not groups:
         raise PermissionDenied
+    if feature:
+        enabled_ids = features.enabled_group_ids(groups, feature)
+        groups = [group for group in groups if group.id in enabled_ids]
+        if not groups:
+            messages.info(
+                request,
+                "%sが有効なグループがありません。管理者ページの「オプション機能」から有効にできます。"
+                % features.FEATURES[feature].label,
+            )
+            return redirect("shift:index")
     if len(groups) == 1:
         return redirect(target_name, group_id=groups[0].id)
 

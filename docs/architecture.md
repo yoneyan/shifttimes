@@ -65,6 +65,7 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
       ──< AttendanceRecord >── WorkType
       ──1 AttendanceSetting
       ──1 SlackNotificationSetting
+      ──1 FeatureSetting
 ```
 
 | モデル | 説明 |
@@ -76,6 +77,7 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `ShiftDeadline` | 対象期間（`period_start`〜`period_end`）と提出期限 |
 | `StaffingRequirement` | 勤務時間 × 曜日ごとの必要人数。`(time_slot, weekday)` が一意。登録がない組み合わせは必要人数なし |
 | `ShiftAssignment` | 管理者が決めた確定シフト。`(group, user, work_date, time_slot)` が一意。`is_published` が真のものだけメンバーに表示 |
+| `FeatureSetting` | グループごとのオプション機能の有効・無効（`OneToOne`）。行がなければすべて無効 |
 | `AttendanceSetting` | グループごとの勤怠設定（`OneToOne`）。機能の有効・無効と入力方法の許可 |
 | `WorkType` | グループごとの勤怠の仕事内容と時給（円）。`(group, name)` が一意。勤怠が登録済みのものは削除不可（`PROTECT`） |
 | `AttendanceRecord` | 勤怠 1 件。同じ日に何件でも登録できる（時間帯の重なりはフォームで弾く）。`work_type` と、その時点の時給を写した `hourly_rate` を持つ |
@@ -173,6 +175,7 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `schedule/<id>/settings/` | `schedule_settings` | 開講区分・提出期限の設定（管理者） |
 | `schedule/<id>/deadlines/<id>/delete/` | `deadline_delete` | 提出期限の削除（管理者） |
 | `schedule/<id>/slack/` | `slack_settings` | Slack 通知の設定と手動送信（管理者） |
+| `features/<id>/` | `feature_settings` | オプション機能の設定（管理者） |
 | `summary/` | `summary_index` | 提出状況のグループ選択 |
 | `summary/<id>/` | `summary` | 提出状況（管理者） |
 | `attendance/` | `attendance_index` | 勤怠が有効な所属グループ一覧 |
@@ -206,6 +209,12 @@ if not user_group or not user_group.is_admin:
 ```
 
 課金まわりは `billing_views._get_admin_group()` にこの処理をまとめています。
+
+### オプション機能
+
+グループごとにオン・オフできる機能は `shift/features.py` の `FEATURES` で管理します。
+ビューには `@features.require_feature(...)` を付け、導線は `features.enabled_features()` などで
+出し分けます。前提の機能（`requires`）が無効なら、設定がオンでも使えません。
 
 ### 動作モードの出し分け
 
