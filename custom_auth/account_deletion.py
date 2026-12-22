@@ -59,6 +59,20 @@ def _history_model(model):
     return getattr(model, manager_name).model if manager_name else None
 
 
+def _clear_actor_from_histories(user_id):
+    """ほかの人の記録の履歴に残る、操作者としての本人の ID を消す（履歴そのものは残す）
+
+    履歴の外部キーには SET_NULL が効かないので、ここで空にする。
+    """
+    for model in apps.get_models():
+        history = _history_model(model)
+        if history is None:
+            continue
+        for name in _user_fields(model):
+            if model._meta.get_field(name).remote_field.on_delete.__name__ == "SET_NULL":
+                history.objects.filter(**{name: user_id}).update(**{name: None})
+
+
 def _known_usernames(user):
     """本人が使ってきたユーザ名（今は別の人が使っているものを除く）"""
     names = {user.username, *User.history.filter(id=user.pk).values_list("username", flat=True)}
@@ -95,6 +109,7 @@ def _erase(user):
     with notify.muted():
         user.delete()
 
+    _clear_actor_from_histories(user_id)
     # 削除そのものも履歴に記録されるため、履歴は必ずユーザを消したあとに消す
     for model, history, history_name, ids in targets:
         if history:
