@@ -79,7 +79,7 @@ def swap_requests(request, group_id):
     )
     if not is_admin:
         # 申請したあとで未公開に戻されたシフトの内容は、メンバーには見せない
-        requests = requests.filter(assignment__is_published=True)
+        requests = requests.filter(assignment__is_published=True, assignment__group=group)
     rows = []
     for item in requests.filter(status__in=ShiftSwapRequest.ACTIVE, assignment__work_date__gte=_today()).order_by(
         "assignment__work_date", "assignment__time_slot__start_time", "id"

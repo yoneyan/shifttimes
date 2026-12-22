@@ -238,12 +238,17 @@ def notify_attendance_reviewed(group, users, month, approved, note=""):
 
 def _send_swap(swap, users, title, lines=()):
     assignment = swap.assignment
+    if assignment.is_published and assignment.group_id == swap.group_id:
+        shift = "%s %s" % (assignment.work_date.strftime("%Y/%m/%d"), assignment.time_slot.display_label)
+    else:
+        # 申請したあとで未公開に戻されたシフトの内容は、メンバーに知らせない
+        shift = "（公開されていません）"
     return send(
         users,
         SWAP,
         "[%s] %s" % (swap.group.name_jp, title),
         [
-            "シフト: %s %s" % (assignment.work_date.strftime("%Y/%m/%d"), assignment.time_slot.display_label),
+            "シフト: %s" % shift,
             "申請した人: %s" % swap.requester.get_display_name(),
             *lines,
             "確認はこちら: %s" % slack._absolute_url(reverse("shift:swap_requests", args=[swap.group_id])),

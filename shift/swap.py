@@ -59,8 +59,9 @@ def _get_request(group, request_id, *statuses):
     return swap
 
 
-def _check_assignment(assignment, requester_id):
-    if assignment.user_id != requester_id or not assignment.is_published:
+def _check_assignment(assignment, group, requester_id):
+    # 申請したあとに、管理画面で担当者・グループ・公開状態が変えられていることがある
+    if assignment.group_id != group.id or assignment.user_id != requester_id or not assignment.is_published:
         raise SwapError("このシフトの内容が変わったため、交代できません。")
     if assignment.work_date < timezone.now().date():
         raise SwapError("過去のシフトは交代できません。")
@@ -94,7 +95,7 @@ def create(group, user, assignment_id, target_id=None, note=""):
         )
         if assignment is None:
             raise SwapError("対象のシフトが見つかりません。")
-        _check_assignment(assignment, user.id)
+        _check_assignment(assignment, group, user.id)
         if ShiftSwapRequest.objects.filter(assignment=assignment, status__in=ShiftSwapRequest.ACTIVE).exists():
             raise SwapError("このシフトはすでに交代を申請しています。")
         target = None
@@ -116,7 +117,7 @@ def accept(group, user, request_id):
         swap = _get_request(group, request_id, ShiftSwapRequest.OPEN)
         if swap.requester_id == user.id or (swap.target_id and swap.target_id != user.id):
             raise SwapError("この申請は引き受けられません。")
-        _check_assignment(swap.assignment, swap.requester_id)
+        _check_assignment(swap.assignment, group, swap.requester_id)
         _check_free(user, swap.assignment, include_unpublished=False)
         swap.accepted_by = user
         swap.status = ShiftSwapRequest.ACCEPTED
@@ -161,7 +162,7 @@ def approve(group, actor, request_id):
         if swap.accepted_by_id not in memberships:
             raise SwapError("引き受けた人がグループから外れています。却下してください。")
         assignment = ShiftAssignment.objects.select_for_update().get(id=swap.assignment_id)
-        _check_assignment(assignment, swap.requester_id)
+        _check_assignment(assignment, group, swap.requester_id)
         _check_free(swap.accepted_by, assignment, include_unpublished=True)
         assignment.user = swap.accepted_by
         assignment.save(update_fields=["user", "updated_at"])
