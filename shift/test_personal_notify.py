@@ -89,6 +89,48 @@ class PersonalNotifyTests(TestCase):
         self.assertEqual(result.sent, {(self.other.id, "email")})
         connection.close.assert_called_once()
 
+    def test_transport_failure_stops_sending(self):
+        connection = mock.Mock(send_messages=mock.Mock(side_effect=TimeoutError))
+        with (
+            mock.patch("shift.personal_notify.mail.mailers", mock.Mock(default=connection)),
+            self.assertLogs("shift.personal_notify", "ERROR"),
+        ):
+            result = self._send()
+
+        connection.send_messages.assert_called_once()
+        self.assertEqual(result.failed, {(self.member.id, "email"), (self.other.id, "email")})
+
+    def test_result_is_discarded_when_dates_change_while_sending(self):
+        deadline = ShiftDeadline.objects.create(
+            group=self.group, period_start=self.today, period_end=self.today, deadline_date=self.today
+        )
+        self.client.force_login(self.admin_user)
+        send = personal_notify.send
+
+        def change_dates_then_send(*args, **kwargs):
+            self.client.post(
+                reverse("shift:schedule_settings", args=[self.group.id]),
+                {
+                    "action": "deadline",
+                    "deadline_id": deadline.id,
+                    "period_start": self.today,
+                    "period_end": self.today,
+                    "deadline_date": self.today + timedelta(days=1),
+                    "note": "",
+                },
+            )
+            return send(*args, **kwargs)
+
+        with mock.patch("shift.personal_notify.send", side_effect=change_dates_then_send):
+            self.assertFalse(personal_notify.notify_deadline_reminder(self.group, deadline, 0))
+
+        current = ShiftDeadline.objects.get()
+        self.assertIsNone(current.personal_reminder_sent_at)
+        self.assertFalse(current.reminder_deliveries.exists())
+        # 古い日付のまま読み込んでいた実行も送らない
+        self.assertFalse(personal_notify.notify_deadline_reminder(self.group, deadline, 0))
+        self.assertTrue(personal_notify.notify_deadline_reminder(self.group, current, 1))
+
     def test_overlapping_reminders_are_sent_once(self):
         deadline = ShiftDeadline.objects.create(
             group=self.group, period_start=self.today, period_end=self.today, deadline_date=self.today
@@ -108,7 +150,9 @@ class PersonalNotifyTests(TestCase):
 
         # 途中で落ちた実行の印は、時間がたてば無視する
         for age, expected in ((timedelta(minutes=5), False), (timedelta(hours=2), True)):
-            ShiftDeadline.objects.update(personal_reminder_claimed_at=timezone.now() - age)
+            ShiftDeadline.objects.update(
+                personal_reminder_sent_at=None, personal_reminder_claimed_at=timezone.now() - age
+            )
             self.assertEqual(personal_notify.notify_deadline_reminder(self.group, deadline, 0), expected)
 
     def test_preferences_are_respected(self):
