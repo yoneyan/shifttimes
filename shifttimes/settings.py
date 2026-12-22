@@ -257,6 +257,12 @@ if ONPREMISE_MODE:
 LINE_LOGIN_CHANNEL_ID = os.environ.get("LINE_LOGIN_CHANNEL_ID", "")
 LINE_LOGIN_CHANNEL_SECRET = os.environ.get("LINE_LOGIN_CHANNEL_SECRET", "")
 
+# LINE の個人通知に使う Messaging API の長期のチャネルアクセストークン。
+# LINE ログインと同じプロバイダーのチャネルで発行したものを使う（docs/line-login.md）
+LINE_MESSAGING_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_MESSAGING_CHANNEL_ACCESS_TOKEN", "")
+# 友だち追加のリンクに使う公式アカウントのベーシック ID（例: @123abcde）
+LINE_BOT_BASIC_ID = os.environ.get("LINE_BOT_BASIC_ID", "")
+
 # 認証アプリに表示されるサービス名（TOTP の issuer）
 APP_NAME = os.environ.get("APP_NAME", "ShiftTimes")
 
@@ -273,6 +279,8 @@ EMAIL_PORT = int(os.environ.get("EMAIL_PORT", 25))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "false").lower() == "true"
+# メールサーバの応答待ちで画面が固まらないようにする（秒）
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", 10))
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@example.com")
 
 # ユーザーアクティベーション・認証系の有効期限

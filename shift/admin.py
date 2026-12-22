@@ -42,13 +42,23 @@ class OpeningScheduleTypeAdmin(SimpleHistoryAdmin):
 class ShiftDeadlineAdmin(SimpleHistoryAdmin):
     fieldsets = (
         (None, {"fields": ("group", "period_start", "period_end", "deadline_date")}),
-        ("info", {"fields": ("note", "reminder_sent_at")}),
+        ("info", {"fields": ("note", "reminder_sent_at", "personal_reminder_sent_at")}),
         ("audit", {"fields": ("created_at", "updated_at")}),
     )
     list_display = ("id", "group", "period_start", "period_end", "deadline_date", "reminder_sent_at", "updated_at")
     list_filter = ("group",)
     search_fields = ("group__name", "note")
     readonly_fields = ("created_at", "updated_at")
+
+    def save_model(self, request, obj, form, change):
+        dates_changed = change and {"period_start", "period_end", "deadline_date"} & set(form.changed_data)
+        if dates_changed:
+            # 設定画面と同じく、日付を動かしたらリマインドを送り直せるようにする
+            obj.reminder_sent_at = None
+            obj.personal_reminder_sent_at = None
+            obj.personal_reminder_claimed_at = None
+            obj.reminder_deliveries.all().delete()
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(DateOpeningSchedule)

@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm, PasswordResetForm, SetPasswordForm
 
-from custom_auth.models import Group, User, UserGroup
+from custom_auth.models import Group, NotificationPreference, User, UserGroup
 
 
 class GroupAddForm(forms.Form):
@@ -305,3 +305,16 @@ class AccountDeletionForm(forms.Form):
         if not self.actor.check_password(password):
             raise forms.ValidationError("パスワードが違います。")
         return password
+
+
+class NotificationPreferenceForm(forms.ModelForm):
+    class Meta:
+        model = NotificationPreference
+        exclude = ("user",)
+
+    def __init__(self, *args, line_available=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not line_available:
+            del self.fields["line_enabled"]
+        for field in self.fields.values():
+            field.widget.attrs["class"] = "form-check-input"

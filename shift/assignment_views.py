@@ -12,8 +12,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
-from custom_auth.models import UserGroup
-from shift import compare, features, slack
+from custom_auth.models import User, UserGroup
+from shift import compare, features, personal_notify, slack
 from shift.models import (
     AttendanceRecord,
     AttendanceSetting,
@@ -201,6 +201,11 @@ def _publish(request, group, month_from, month_to, current_month):
     if count:
         messages.success(request, "%d件の割り当てを公開しました。" % count)
         slack.notify_shift_published(group, count, month_from, month_to)
+        # グループから外れた人には送らない
+        members = User.objects.filter(
+            id__in={assignment.user_id for assignment in targets}, usergroup__group=group
+        ).distinct()
+        personal_notify.notify_shift_published(group, members, month_from)
     else:
         messages.info(request, "公開していない割り当てはありません。")
     return _month_redirect(group, current_month)

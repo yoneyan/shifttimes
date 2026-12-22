@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% block title %}通知設定 | {% endblock %}
+{% block page_title %}通知設定{% endblock %}
+{% block page_subtitle %}
+  <p class="text-muted small mb-0">シフトのお知らせを、あなた個人に届ける方法と種類を選べます。</p>
+{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'custom_auth:index' %}">
+    <i class="bi bi-arrow-left me-1"></i>アカウント情報へ
+  </a>
+{% endblock %}
+{% block content %}
+  <form method="post" class="card">
+    {% csrf_token %}
+    <div class="card-body">
+      <h2 class="h6">受け取る方法</h2>
+      <div class="form-check form-switch mb-2">
+        {{ form.email_enabled }}
+        <label class="form-check-label" for="{{ form.email_enabled.id_for_label }}">{{ form.email_enabled.label }}</label>
+        <div class="form-text">{{ request.user.email }}</div>
+      </div>
+      {% if line_available %}
+        <div class="form-check form-switch mb-2">
+          {{ form.line_enabled }}
+          <label class="form-check-label" for="{{ form.line_enabled.id_for_label }}">{{ form.line_enabled.label }}</label>
+          <div class="form-text">
+            {% if line_linked %}
+              公式アカウントを友だち追加していると届きます。
+            {% else %}
+              先に <a href="{% url 'custom_auth:line_account' %}">LINE連携</a> をして、公式アカウントを友だち追加してください。
+            {% endif %}
+            {% if line_bot_id %}
+              <a href="https://line.me/R/ti/p/{{ line_bot_id|urlencode:'' }}" target="_blank" rel="noopener">友だち追加</a>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+      <h2 class="h6 mt-4">受け取る通知</h2>
+      {% for field in form %}
+        {% if field.name != 'email_enabled' and field.name != 'line_enabled' %}
+          <div class="form-check form-switch mb-2">
+            {{ field }}
+            <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="card-footer bg-white">
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>保存</button>
+    </div>
+  </form>
+{% endblock content %}

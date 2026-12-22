@@ -641,3 +641,23 @@ class AccountDeletion(models.Model):
 
     def __str__(self):
         return "%s: %s" % (self.user.username, self.scheduled_for)
+
+
+class NotificationPreference(models.Model):
+    """個人通知の受け取り方。行がないユーザは既定値として扱う"""
+
+    updated_at = models.DateTimeField("更新日", auto_now=True)
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, related_name="notification_preference", verbose_name="ユーザ"
+    )
+    email_enabled = models.BooleanField("メールで受け取る", default=True)
+    line_enabled = models.BooleanField("LINEで受け取る", default=True)
+    notify_deadline = models.BooleanField("シフト希望の提出期限が近いとき（未提出の場合）", default=True)
+    notify_published = models.BooleanField("自分の確定シフトが公開されたとき", default=True)
+
+    class Meta:
+        verbose_name = "個人通知の設定"
+        verbose_name_plural = "個人通知の設定"
+
+    def __str__(self):
+        return self.user.username
