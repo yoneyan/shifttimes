@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% block title %}勤怠の承認・月締め | {% endblock %}
+{% block page_title %}勤怠の承認・月締め{% endblock %}
+{% block page_subtitle %}
+  <p class="text-muted small mb-0">{{ group.name_jp }}</p>
+{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'shift:attendance_summary' group.id %}?month={{ current_month_value }}">
+    <i class="bi bi-stopwatch me-1"></i>勤怠集計
+  </a>
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'custom_auth_group:admin_home' group.id %}">
+    <i class="bi bi-arrow-left me-1"></i>管理者ページへ
+  </a>
+{% endblock %}
+{% block content %}
+  {% include 'shift/_month_nav.html' %}
+
+  <div class="card mb-4">
+    <div class="card-body">
+      {% if closing %}
+        <p class="mb-2">
+          <span class="badge text-bg-dark"><i class="bi bi-lock me-1"></i>締め済み</span>
+          <span class="small text-muted">{{ closing.closed_at|date:'Y/m/d H:i' }}{% if closing.closed_by %} {{ closing.closed_by.get_display_name }}{% endif %}</span>
+        </p>
+        <form method="post" onsubmit="return confirm('この月の締めを解除します。よろしいですか？');">
+          {% csrf_token %}
+          <input type="hidden" name="month" value="{{ current_month_value }}">
+          <button class="btn btn-outline-danger btn-sm" name="action" value="reopen">締めを解除する</button>
+        </form>
+      {% else %}
+        <p class="small mb-2">
+          {% if not month_ended %}月が終わり、勤怠のある全員を承認すると締められます。
+          {% elif unapproved_count %}承認していない人が {{ unapproved_count }} 人います。全員を承認すると締められます。
+          {% else %}全員の承認が終わっています。締めると、解除するまでこの月の勤怠は変更できません。{% endif %}
+        </p>
+        <form method="post" class="d-flex flex-wrap gap-2">
+          {% csrf_token %}
+          <input type="hidden" name="month" value="{{ current_month_value }}">
+          {% for row in rows %}
+            {% if row.approval.status == 'submitted' %}<input type="hidden" name="version_{{ row.member.id }}" value="{{ row.version }}">{% endif %}
+          {% endfor %}
+          <button class="btn btn-outline-primary btn-sm" name="action" value="approve_all" {% if not submitted_count %}disabled{% endif %}>
+            <i class="bi bi-check2-all me-1"></i>提出済みの {{ submitted_count }} 人をまとめて承認
+          </button>
+          <button class="btn btn-primary btn-sm" name="action" value="close" {% if not can_close %}disabled{% endif %}>
+            <i class="bi bi-lock me-1"></i>この月を締める
+          </button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead class="table-light">
+      <tr>
+        <th scope="col">メンバー</th>
+        <th scope="col">状態</th>
+        <th scope="col" class="text-end">日数</th>
+        <th scope="col" class="text-end">実働</th>
+        <th scope="col">操作</th>
+      </tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <th scope="row" class="fw-normal">
+            {{ row.member.get_display_name }}
+            {% if row.member.is_former_member %}<span class="badge text-bg-secondary fw-normal">退会済み</span>{% endif %}
+          </th>
+          <td>
+            {% include 'shift/_attendance_status.html' with approval=row.approval %}
+            {% if row.incomplete_count %}<span class="badge text-bg-warning">未記録あり {{ row.incomplete_count }}件</span>{% endif %}
+            {% if row.approval.reviewed_at %}
+              <div class="small text-muted">{{ row.approval.reviewed_at|date:'n/j H:i' }}{% if row.approval.reviewed_by %} {{ row.approval.reviewed_by.get_display_name }}{% endif %}</div>
+            {% endif %}
+            {% if row.approval.note %}<div class="small text-muted">{{ row.approval.note }}</div>{% endif %}
+          </td>
+          <td class="text-end">{{ row.totals.worked_days }}</td>
+          <td class="text-end">{{ row.totals.total_display|default:'0:00' }}</td>
+          <td>
+            {% if not closing and row.record_count or not closing and row.approval %}
+              <form method="post" class="d-flex flex-wrap gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="month" value="{{ current_month_value }}">
+                <input type="hidden" name="user_id" value="{{ row.member.id }}">
+                <input type="hidden" name="version" value="{{ row.version }}">
+                {% if row.approval.status != 'approved' and row.record_count %}
+                  <button class="btn btn-primary btn-sm" name="action" value="approve" {% if row.incomplete_count %}disabled{% endif %}>承認</button>
+                {% endif %}
+                {% if row.approval.status == 'submitted' or row.approval.status == 'approved' %}
+                  <input type="text" class="form-control form-control-sm w-auto" name="note" maxlength="{{ note_max_length }}"
+                         placeholder="差し戻す理由（任意）" aria-label="差し戻す理由">
+                  <button class="btn btn-outline-danger btn-sm" name="action" value="return">
+                    {% if row.approval.status == 'approved' %}承認を取り消す{% else %}差し戻す{% endif %}
+                  </button>
+                {% endif %}
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="text-center text-muted py-4">メンバーがいません。</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock content %}

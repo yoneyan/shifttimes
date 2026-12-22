@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from custom_auth import line
-from custom_auth.models import LineAccount, NotificationPreference, User
+from custom_auth.models import LineAccount, NotificationPreference, User, UserGroup
 from shift import slack
 from shift.models import ReminderDelivery, ShiftDeadline
 
@@ -38,6 +38,7 @@ _ADDRESS_ERRORS = (
 
 DEADLINE = "deadline"
 PUBLISHED = "published"
+ATTENDANCE = "attendance"
 
 # 送る方法
 EMAIL = "email"
@@ -217,3 +218,18 @@ def notify_shift_published(group, users, month):
             "確認はこちら: %s" % slack._absolute_url(path),
         ],
     )
+
+
+def notify_attendance_reviewed(group, users, month, approved, note=""):
+    """勤怠が承認・差し戻しされたことを本人へ知らせる"""
+    path = "%s?month=%s" % (reverse("shift:attendance", args=[group.id]), month.strftime("%Y-%m"))
+    result = "承認されました" if approved else "差し戻されました"
+    lines = ["%s年%s月の勤怠が%s。" % (month.year, month.month, result)]
+    if note:
+        lines.append("理由: %s" % note)
+    subject = "[%s] 勤怠が%s" % (group.name_jp, result)
+    # グループを抜けた人は勤怠の画面を開けないので、リンクを付けない
+    member_ids = set(UserGroup.objects.filter(group=group, user__in=users).values_list("user_id", flat=True))
+    send([user for user in users if user.id not in member_ids], ATTENDANCE, subject, lines)
+    lines = [*lines, "確認はこちら: %s" % slack._absolute_url(path)]
+    return send([user for user in users if user.id in member_ids], ATTENDANCE, subject, lines)

@@ -2,6 +2,8 @@ from django.contrib import admin
 from simple_history.admin import SimpleHistoryAdmin
 
 from shift.models import (
+    AttendanceApproval,
+    AttendanceClosing,
     AttendanceRecord,
     AttendanceSetting,
     DateOpeningSchedule,
@@ -198,3 +200,16 @@ class FeatureSettingAdmin(SimpleHistoryAdmin):
     list_display = ("group", "assignment_enabled", "compare_enabled", "updated_at")
     search_fields = ("group__name", "group__name_jp")
     readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(AttendanceApproval)
+class AttendanceApprovalAdmin(SimpleHistoryAdmin):
+    list_display = ("group", "user", "month", "status", "submitted_at", "reviewed_at", "reviewed_by")
+    list_filter = ("group", "status", "month")
+    search_fields = ("user__username", "group__name")
+
+
+@admin.register(AttendanceClosing)
+class AttendanceClosingAdmin(SimpleHistoryAdmin):
+    list_display = ("group", "month", "closed_at", "closed_by")
+    list_filter = ("group", "month")

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import assignment_views, attendance_views, feature_views, views
+from . import assignment_views, attendance_views, closing_views, feature_views, views
 
 app_name = "shift"
 urlpatterns = [
@@ -28,6 +28,8 @@ urlpatterns = [
     path("attendance/admin/", attendance_views.attendance_admin_index, name="attendance_admin_index"),
     path("attendance/<int:group_id>/", attendance_views.attendance, name="attendance"),
     path("attendance/<int:group_id>/clock/", attendance_views.attendance_clock, name="attendance_clock"),
+    path("attendance/<int:group_id>/submit/", closing_views.attendance_submit, name="attendance_submit"),
+    path("attendance/<int:group_id>/closing/", closing_views.attendance_closing, name="attendance_closing"),
     path("attendance/<int:group_id>/settings/", attendance_views.attendance_settings, name="attendance_settings"),
     path("attendance/<int:group_id>/summary/", attendance_views.attendance_summary, name="attendance_summary"),
     path(

@@ -27,6 +27,7 @@ from django.utils.http import content_disposition_header
 from django.utils.text import get_valid_filename
 
 from custom_auth.models import UserGroup
+from shift import closing
 from shift.forms import AttendanceRecordForm, AttendanceSettingForm, WorkTypeForm
 from shift.models import (
     AttendanceRecord,
@@ -157,11 +158,16 @@ def _month_totals(records):
     }
 
 
-def _save_attendance_record(request, group, user, redirect_url):
+def _save_attendance_record(request, group, user, redirect_url, by_admin=False):
     """勤怠 1 件の追加・修正・削除（メンバーの手動入力と管理者の修正で共通）
 
     ``record_id`` があればその勤怠を修正し、なければ ``work_date`` の日に追加する。
     """
+    with closing.locked(group):
+        return _save_attendance_record_locked(request, group, user, redirect_url, by_admin)
+
+
+def _save_attendance_record_locked(request, group, user, redirect_url, by_admin):
     record = None
     record_id = request.POST.get("record_id", "")
     if record_id:
@@ -176,6 +182,11 @@ def _save_attendance_record(request, group, user, redirect_url):
         if work_date is None:
             messages.error(request, "対象の日付が不正です。")
             return redirect(redirect_url)
+
+    lock_error = closing.edit_error(group, user, work_date, by_admin=by_admin)
+    if lock_error:
+        messages.error(request, lock_error)
+        return redirect(redirect_url)
 
     if request.POST.get("action") == "delete":
         if record is None:
@@ -299,6 +310,8 @@ def attendance(request, group_id):
             return redirect(redirect_url)
         return _save_attendance_record(request, group, request.user, redirect_url)
 
+    lock_error = closing.edit_error(group, request.user, current_month)
+    can_edit = setting.allow_manual_input and not lock_error
     records = _month_records(group, request.user, month_from, month_to)
     records_by_date = _records_by_date(records)
     month_dates = list(_date_range(month_from, month_to))
@@ -312,7 +325,7 @@ def attendance(request, group_id):
                 "work_date": work_date,
                 "records": day_records,
                 # 登録済みの勤怠の下に「この日に勤怠を追加」の行を足すぶん、日付のセルを 1 行伸ばす
-                "rowspan": len(day_records) + (1 if setting.allow_manual_input else 0),
+                "rowspan": len(day_records) + (1 if can_edit else 0),
                 "opening_schedule": opening_schedule_by_date.get(work_date),
                 "is_today": work_date == today,
                 "is_future": work_date > today,
@@ -331,6 +344,11 @@ def attendance(request, group_id):
     context = {
         "group": group,
         "setting": setting,
+        "can_edit": can_edit,
+        "lock_error": lock_error,
+        "is_closed": closing.is_closed(group, current_month),
+        "approval": closing.get_approval(group, request.user, current_month),
+        "is_future_month": current_month > today,
         "days": days,
         "totals": _month_totals(records),
         "today": today,
@@ -405,11 +423,20 @@ def attendance_clock(request, group_id):
         messages.error(request, "このグループでは出退勤ボタンが利用できません。")
         return redirect(redirect_url)
 
+    with closing.locked(group):
+        return _clock(request, group, redirect_url)
+
+
+def _clock(request, group, redirect_url):
     today = _today()
     now_time = timezone.now().time().replace(second=0, microsecond=0)
     action = request.POST.get("action", "")
 
     if action == "in":
+        lock_error = closing.edit_error(group, request.user, today)
+        if lock_error:
+            messages.error(request, lock_error)
+            return redirect(redirect_url)
         open_record = _open_clock_record(group, request.user, today)
         if open_record is not None and open_record.work_date == today:
             messages.info(request, f"すでに出勤を記録しています。（{open_record.start_time:%H:%M}〜）")
@@ -445,6 +472,10 @@ def attendance_clock(request, group_id):
         if record is None:
             messages.error(request, "出勤が記録されていません。先に出勤ボタンを押してください。")
             return redirect(redirect_url)
+        lock_error = closing.edit_error(group, request.user, record.work_date)
+        if lock_error:
+            messages.error(request, lock_error)
+            return redirect(redirect_url)
         record.end_time = now_time
         record.source = AttendanceRecord.CLOCK
         record.save()
@@ -463,6 +494,11 @@ def attendance_admin_index(request):
 
 def _save_work_type(request, group):
     """仕事内容の追加・編集。反映開始日があれば、その日以降の勤怠の時給も書き換える"""
+    with closing.locked(group):
+        _save_work_type_locked(request, group)
+
+
+def _save_work_type_locked(request, group):
     work_type = WorkType.objects.filter(group=group, id=request.POST.get("work_type_id", "") or 0).first()
     form = WorkTypeForm(request.POST, instance=work_type, group=group)
     if not form.is_valid():
@@ -482,8 +518,14 @@ def _save_work_type(request, group):
     records = AttendanceRecord.objects.filter(work_type=saved, work_date__gte=apply_from).exclude(
         hourly_rate=saved.hourly_rate,
     )
+    closed_months, approved_months = closing.locked_months(group)
     updated = 0
+    skipped = 0
     for record in records:
+        month = record.work_date.replace(day=1)
+        if month in closed_months or (record.user_id, month) in approved_months:
+            skipped += 1
+            continue
         record.hourly_rate = saved.hourly_rate
         record.save(update_fields=["hourly_rate", "updated_at"])
         updated += 1
@@ -492,6 +534,8 @@ def _save_work_type(request, group):
         f"仕事内容「{saved.name}」を保存し、{_date_label(apply_from)}以降の勤怠 {updated} 件に"
         f"時給 {format_yen(saved.hourly_rate)} を反映しました。",
     )
+    if skipped:
+        messages.warning(request, f"承認済みまたは締めた月の勤怠 {skipped} 件には反映していません。")
 
 
 @login_required
@@ -681,7 +725,7 @@ def attendance_summary(request, group_id):
         if target is None:
             messages.error(request, "対象のメンバーが不正です。")
             return redirect(redirect_url)
-        return _save_attendance_record(request, group, target, redirect_url)
+        return _save_attendance_record(request, group, target, redirect_url, by_admin=True)
 
     month_dates = list(_date_range(month_from, month_to))
     opening_schedule_by_date = _opening_schedule_map(group, month_dates)
@@ -748,6 +792,7 @@ def attendance_summary(request, group_id):
         "member_rows": member_rows,
         "records_payload": records_payload,
         "breakdown": _breakdown_table(member_rows),
+        "is_closed": closing.is_closed(group, current_month),
         "month_total_display": minutes_to_hhmm(month_total_minutes),
         "month_total_amount_display": format_yen(month_total_amount),
         "current_month": current_month,

@@ -654,6 +654,7 @@ class NotificationPreference(models.Model):
     line_enabled = models.BooleanField("LINEで受け取る", default=True)
     notify_deadline = models.BooleanField("シフト希望の提出期限が近いとき（未提出の場合）", default=True)
     notify_published = models.BooleanField("自分の確定シフトが公開されたとき", default=True)
+    notify_attendance = models.BooleanField("勤怠が承認・差し戻しされたとき", default=True)
 
     class Meta:
         verbose_name = "個人通知の設定"

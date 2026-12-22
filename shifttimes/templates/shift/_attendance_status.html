@@ -1,0 +1,1 @@
+{% if approval.status == 'approved' %}<span class="badge text-bg-success">承認済み</span>{% elif approval.status == 'submitted' %}<span class="badge text-bg-primary">提出済み</span>{% elif approval.status == 'returned' %}<span class="badge text-bg-danger">差し戻し</span>{% else %}<span class="badge text-bg-light border">未提出</span>{% endif %}
