@@ -213,6 +213,34 @@ class ShiftSwapTests(TestCase):
         self._post(self.admin_user, "approve")
 
         self.assertEqual((self._status(), self._owner()), ("accepted", self.member))
+        self.assertEqual(self.client.get(self.url).context["rows"], [])
+
+    def test_request_left_in_the_previous_group_does_not_block_a_new_one(self):
+        self._create()
+        other_group = Group.objects.create(name="other-shop", name_jp="別店舗")
+        ShiftSwapRequest.objects.update(group=other_group)
+        self._create()
+
+        self.assertEqual(
+            list(ShiftSwapRequest.objects.order_by("id").values_list("status", "group")),
+            [("cancelled", other_group.id), ("open", self.group.id)],
+        )
+
+    def test_past_request_can_only_be_closed(self):
+        self._create()
+        self._post(self.other, "accept")
+        ShiftAssignment.objects.update(work_date=timezone.now().date() - timedelta(days=1))
+        self._post(self.admin_user, "approve")
+        self.assertEqual(self._status(), "accepted")
+
+        row = self.client.get(self.url).context["rows"][0]
+        self.assertEqual((row["can_approve"], row["can_reject"]), (False, True))
+        self.client.force_login(self.third)
+        self.assertEqual(self.client.get(self.url).context["rows"], [])
+        self.client.force_login(self.member)
+        self.assertTrue(self.client.get(self.url).context["rows"][0]["can_cancel"])
+        self._post(self.admin_user, "reject")
+        self.assertEqual(self._status(), "rejected")
 
     def test_result_does_not_reveal_an_unpublished_shift(self):
         self._create()

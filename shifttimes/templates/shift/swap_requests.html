@@ -19,6 +19,7 @@
             <div class="d-flex flex-wrap align-items-center gap-2">
               <span class="fw-bold">{{ row.swap.assignment.work_date|date:'n/j (D)' }} {{ row.swap.assignment.time_slot.display_label }}</span>
               {% if row.swap.status == 'accepted' %}<span class="badge text-bg-primary">承認待ち</span>{% else %}<span class="badge text-bg-warning">募集中</span>{% endif %}
+              {% if row.is_past %}<span class="badge text-bg-secondary">勤務日を過ぎています</span>{% endif %}
             </div>
             <div class="small">
               {{ row.swap.requester.get_display_name }}
