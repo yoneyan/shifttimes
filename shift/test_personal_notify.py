@@ -1,5 +1,6 @@
 import http.client
 import json
+import smtplib
 import urllib.error
 from datetime import time, timedelta
 from io import StringIO
@@ -42,7 +43,7 @@ class PersonalNotifyTests(TestCase):
         self.today = timezone.now().date()
 
     def _recipients(self):
-        return sorted(address for message in mail.outbox for address in message.bcc)
+        return sorted(address for message in mail.outbox for address in message.to)
 
     def _send(self, users=None):
         return personal_notify.send(users or [self.member, self.other], personal_notify.PUBLISHED, "件名", ["本文"])
@@ -69,10 +70,46 @@ class PersonalNotifyTests(TestCase):
     def test_mail_does_not_reveal_other_addresses(self):
         self._send()
 
-        message = mail.outbox[0].message()
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertNotIn("example.com", str(message["To"]))
-        self.assertIsNone(message["Bcc"])
+        self.assertEqual([message.recipients() for message in mail.outbox], [[self.member.email], [self.other.email]])
+
+    def test_rejected_address_does_not_count_as_sent(self):
+        def send_messages(messages):
+            if messages[0].to == [self.member.email]:
+                raise smtplib.SMTPRecipientsRefused({self.member.email: (450, b"try later")})
+            return 1
+
+        connection = mock.Mock(send_messages=mock.Mock(side_effect=send_messages))
+        with (
+            mock.patch("shift.personal_notify.mail.mailers", mock.Mock(default=connection)),
+            self.assertLogs("shift.personal_notify", "ERROR"),
+        ):
+            result = self._send()
+
+        self.assertEqual(result.failed, {(self.member.id, "email")})
+        self.assertEqual(result.sent, {(self.other.id, "email")})
+        connection.close.assert_called_once()
+
+    def test_overlapping_reminders_are_sent_once(self):
+        deadline = ShiftDeadline.objects.create(
+            group=self.group, period_start=self.today, period_end=self.today, deadline_date=self.today
+        )
+        send = personal_notify.send
+
+        def send_while_another_run_starts(*args, **kwargs):
+            self.assertFalse(personal_notify.notify_deadline_reminder(self.group, deadline, 0))
+            return send(*args, **kwargs)
+
+        with mock.patch("shift.personal_notify.send", side_effect=send_while_another_run_starts) as patched:
+            self.assertTrue(personal_notify.notify_deadline_reminder(self.group, deadline, 0))
+
+        patched.assert_called_once()
+        deadline.refresh_from_db()
+        self.assertIsNone(deadline.personal_reminder_claimed_at)
+
+        # 途中で落ちた実行の印は、時間がたてば無視する
+        for age, expected in ((timedelta(minutes=5), False), (timedelta(hours=2), True)):
+            ShiftDeadline.objects.update(personal_reminder_claimed_at=timezone.now() - age)
+            self.assertEqual(personal_notify.notify_deadline_reminder(self.group, deadline, 0), expected)
 
     def test_preferences_are_respected(self):
         NotificationPreference.objects.create(user=self.member, email_enabled=False)
@@ -85,7 +122,7 @@ class PersonalNotifyTests(TestCase):
     def test_send_failure_does_not_stop_publishing(self):
         self._assign(self.member)
         with (
-            mock.patch.object(personal_notify.EmailMessage, "send", side_effect=OSError),
+            mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=OSError),
             self.assertLogs("shift.personal_notify", "ERROR"),
         ):
             self._publish()
@@ -161,14 +198,14 @@ class PersonalNotifyTests(TestCase):
             group=self.group, period_start=self.today, period_end=self.today, deadline_date=self.today
         )
         with (
-            mock.patch.object(personal_notify.EmailMessage, "send", side_effect=OSError),
+            mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=OSError),
             self.assertLogs("shift.personal_notify", "ERROR"),
         ):
             self._remind()
         self.assertIsNone(ShiftDeadline.objects.get().personal_reminder_sent_at)
 
         self._remind()
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(len(mail.outbox), 3)
 
     @override_settings(**LINE_SETTINGS)
     def test_line_errors_never_escape(self):
@@ -195,7 +232,7 @@ class PersonalNotifyTests(TestCase):
             self.assertLogs("custom_auth.line", "WARNING"),
         ):
             self._remind()
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(len(mail.outbox), 3)
         self.assertIsNone(ShiftDeadline.objects.get().personal_reminder_sent_at)
 
         with mock.patch("custom_auth.line.urllib.request.urlopen") as urlopen:
@@ -203,7 +240,7 @@ class PersonalNotifyTests(TestCase):
             self._remind()
 
         urlopen.assert_called_once()
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(len(mail.outbox), 3)
         self.assertIsNotNone(ShiftDeadline.objects.get().personal_reminder_sent_at)
 
     def test_reminder_is_sent_again_only_when_dates_change(self):
@@ -223,11 +260,11 @@ class PersonalNotifyTests(TestCase):
         url = reverse("shift:schedule_settings", args=[self.group.id])
         self.client.post(url, data)
         self._remind()
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(len(mail.outbox), 3)
 
         self.client.post(url, {**data, "deadline_date": self.today + timedelta(days=1)})
         self._remind()
-        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(len(mail.outbox), 6)
 
     def test_settings_page(self):
         self.client.force_login(self.member)

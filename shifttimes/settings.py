@@ -122,6 +122,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # SQLite は行ロックを使えないので、トランザクションの開始時に書き込みロックを取る。
+        # 既定のままだと、同時の書き込みが待たずに「database is locked」で失敗することがある
+        "OPTIONS": {"transaction_mode": "IMMEDIATE"},
     }
 }
 
