@@ -17,6 +17,7 @@ ASSIGNMENT = "assignment"
 COMPARE = "compare"
 OVERTIME = "overtime"
 SWAP = "swap"
+ICAL = "ical"
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,12 @@ FEATURES = {
             SWAP,
             "シフト交代",
             "公開した確定シフトの交代をメンバーが申請し、ほかの人が引き受けて、管理者が承認します。",
+            requires=ASSIGNMENT,
+        ),
+        Feature(
+            ICAL,
+            "カレンダー連携",
+            "メンバーが自分の確定シフトを、Google カレンダーなどのカレンダーアプリに表示できます。",
             requires=ASSIGNMENT,
         ),
         Feature(

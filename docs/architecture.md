@@ -77,6 +77,7 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `ShiftDeadline` | 対象期間（`period_start`〜`period_end`）と提出期限 |
 | `StaffingRequirement` | 勤務時間 × 曜日ごとの必要人数。`(time_slot, weekday)` が一意。登録がない組み合わせは必要人数なし |
 | `ShiftAssignment` | 管理者が決めた確定シフト。`(group, user, work_date, time_slot)` が一意。`is_published` が真のものだけメンバーに表示 |
+| `CalendarFeed` | 本人の確定シフトを iCal で配信する URL のトークン（`OneToOne`）。行がなければ配信しない |
 | `ShiftSwapRequest` | 公開済みの確定シフトの交代の申請。1 つの確定シフトに、終わっていない申請は 1 件まで |
 | `FeatureSetting` | グループごとのオプション機能の有効・無効（`OneToOne`）。行がなければすべて無効 |
 | `AttendanceSetting` | グループごとの勤怠設定（`OneToOne`）。機能の有効・無効と入力方法の許可 |
@@ -181,6 +182,8 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `schedule/<id>/deadlines/<id>/delete/` | `deadline_delete` | 提出期限の削除（管理者） |
 | `schedule/<id>/slack/` | `slack_settings` | Slack 通知の設定と手動送信（管理者） |
 | `features/<id>/` | `feature_settings` | オプション機能の設定（管理者） |
+| `calendar/` | `calendar_settings` | 自分のカレンダー連携の URL の発行・停止 |
+| `calendar/<token>.ics` | `calendar_feed` | iCal の配信（ログイン不要。トークンで本人を見分ける） |
 | `swap/<id>/` | `swap_requests` | シフト交代の申請・引き受け・承認 |
 | `summary/` | `summary_index` | 提出状況のグループ選択 |
 | `summary/<id>/` | `summary` | 提出状況（管理者） |

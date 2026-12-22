@@ -27,6 +27,11 @@
   <p class="text-muted small mb-0">{{ group.name_jp }} / {{ group.name }}</p>
 {% endblock %}
 {% block page_actions %}
+  {% if ical_enabled and is_member %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'shift:calendar_settings' %}">
+      <i class="bi bi-calendar-plus me-1"></i>カレンダー連携
+    </a>
+  {% endif %}
   {% if swap_enabled %}
     <a class="btn btn-outline-primary btn-sm" href="{% url 'shift:swap_requests' group.id %}">
       <i class="bi bi-arrow-left-right me-1"></i>シフト交代
