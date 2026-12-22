@@ -39,6 +39,7 @@ _ADDRESS_ERRORS = (
 DEADLINE = "deadline"
 PUBLISHED = "published"
 ATTENDANCE = "attendance"
+SWAP = "swap"
 
 # 送る方法
 EMAIL = "email"
@@ -233,3 +234,58 @@ def notify_attendance_reviewed(group, users, month, approved, note=""):
     send([user for user in users if user.id not in member_ids], ATTENDANCE, subject, lines)
     lines = [*lines, "確認はこちら: %s" % slack._absolute_url(path)]
     return send([user for user in users if user.id in member_ids], ATTENDANCE, subject, lines)
+
+
+def _send_swap(swap, users, title, lines=()):
+    assignment = swap.assignment
+    if assignment.is_published and assignment.group_id == swap.group_id:
+        shift = "%s %s" % (assignment.work_date.strftime("%Y/%m/%d"), assignment.time_slot.display_label)
+    else:
+        # 申請したあとで未公開に戻されたシフトの内容は、メンバーに知らせない
+        shift = "（公開されていません）"
+    return send(
+        users,
+        SWAP,
+        "[%s] %s" % (swap.group.name_jp, title),
+        [
+            "シフト: %s" % shift,
+            "申請した人: %s" % swap.requester.get_display_name(),
+            *lines,
+            "確認はこちら: %s" % slack._absolute_url(reverse("shift:swap_requests", args=[swap.group_id])),
+        ],
+    )
+
+
+def notify_swap_requested(swap):
+    """交代を頼まれた人（指名がなければ、ほかのメンバー全員）へ知らせる"""
+    if swap.target:
+        users = [swap.target]
+    else:
+        users = User.objects.filter(usergroup__group=swap.group).exclude(id=swap.requester_id).distinct()
+    return _send_swap(swap, users, "シフト交代のお願い", ["ひとこと: %s" % swap.note] if swap.note else [])
+
+
+def notify_swap_accepted(swap):
+    """引き受けた人が決まったことを、申請した人と管理者へ知らせる"""
+    admins = User.objects.filter(usergroup__group=swap.group, usergroup__is_admin=True).distinct()
+    return _send_swap(
+        swap,
+        [swap.requester, *admins],
+        "シフト交代の承認待ち",
+        ["引き受けた人: %s" % swap.accepted_by.get_display_name()],
+    )
+
+
+def notify_swap_closed(swap, result):
+    """承認・却下・取り下げなどの結果を、申請した人と相手へ知らせる"""
+    users = [user for user in (swap.requester, swap.accepted_by or swap.target) if user]
+    return _send_swap(swap, users, "シフト交代が%s" % result)
+
+
+def notify_swap_released(swap):
+    """相手がグループを抜けたり退会したりしたことを、申請した人へ知らせる"""
+    result = "募集中に戻りました" if swap.status == swap.OPEN else "終了しました"
+    lines = ["相手がグループを抜けたため、%s。" % result]
+    if swap.status != swap.OPEN:
+        lines.append("交代が必要なときは、もう一度申請してください。")
+    return _send_swap(swap, [swap.requester], "シフト交代が%s" % result, lines)

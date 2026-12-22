@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+{% block title %}シフト交代 | {% endblock %}
+{% block page_title %}シフト交代{% endblock %}
+{% block page_subtitle %}
+  <p class="text-muted small mb-0">{{ group.name_jp }}</p>
+{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'shift:assignment_member' group.id %}">
+    <i class="bi bi-calendar-check me-1"></i>確定シフト
+  </a>
+{% endblock %}
+{% block content %}
+  <section class="mb-4">
+    <h2 class="h6 fw-bold">申請中の交代</h2>
+    {% if rows %}
+      <div class="list-group">
+        {% for row in rows %}
+          <div class="list-group-item">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="fw-bold">{{ row.swap.assignment.work_date|date:'n/j (D)' }} {{ row.swap.assignment.time_slot.display_label }}</span>
+              {% if row.swap.status == 'accepted' %}<span class="badge text-bg-primary">承認待ち</span>{% else %}<span class="badge text-bg-warning">募集中</span>{% endif %}
+              {% if row.is_past %}<span class="badge text-bg-secondary">勤務日を過ぎています</span>{% endif %}
+            </div>
+            <div class="small">
+              {{ row.swap.requester.get_display_name }}
+              {% if row.swap.accepted_by %}→ {{ row.swap.accepted_by.get_display_name }}
+              {% elif row.swap.target %}→ {{ row.swap.target.get_display_name }}（返事待ち）{% endif %}
+            </div>
+            {% if row.swap.note %}<div class="small text-muted">{{ row.swap.note }}</div>{% endif %}
+            <form method="post" class="d-flex flex-wrap gap-2 mt-2">
+              {% csrf_token %}
+              <input type="hidden" name="request_id" value="{{ row.swap.id }}">
+              {% if row.can_approve %}<button class="btn btn-primary btn-sm" name="action" value="approve">承認する</button>{% endif %}
+              {% if row.can_accept %}<button class="btn btn-primary btn-sm" name="action" value="accept">引き受ける</button>{% endif %}
+              {% if row.can_decline %}<button class="btn btn-outline-secondary btn-sm" name="action" value="decline">断る</button>{% endif %}
+              {% if row.can_cancel %}<button class="btn btn-outline-secondary btn-sm" name="action" value="cancel">取り下げる</button>{% endif %}
+              {% if row.can_reject %}<button class="btn btn-outline-danger btn-sm" name="action" value="reject">却下する</button>{% endif %}
+            </form>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="small text-muted">申請中の交代はありません。</p>
+    {% endif %}
+  </section>
+
+  {% if assignments %}
+    <section class="mb-4">
+      <h2 class="h6 fw-bold">交代を申請する</h2>
+      <form method="post" class="card">
+        {% csrf_token %}
+        <div class="card-body row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="swapAssignment">交代したいシフト</label>
+            <select class="form-select" id="swapAssignment" name="assignment" required>
+              {% for assignment in assignments %}
+                <option value="{{ assignment.id }}">{{ assignment.work_date|date:'n/j (D)' }} {{ assignment.time_slot.display_label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="swapTarget">頼む相手</label>
+            <select class="form-select" id="swapTarget" name="target">
+              <option value="">だれでも（全員に知らせる）</option>
+              {% for member in members %}<option value="{{ member.id }}">{{ member.get_display_name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="swapNote">ひとこと（任意）</label>
+            <input class="form-control" id="swapNote" name="note" maxlength="{{ note_max_length }}">
+          </div>
+        </div>
+        <div class="card-footer bg-white">
+          <button class="btn btn-primary" name="action" value="create"><i class="bi bi-arrow-left-right me-1"></i>申請する</button>
+          <span class="form-text ms-2">管理者が承認するまで、担当はあなたのままです。</span>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if history %}
+    <section>
+      <h2 class="h6 fw-bold">終わった申請</h2>
+      <ul class="list-unstyled small">
+        {% for item in history %}
+          <li>
+            {{ item.assignment.work_date|date:'n/j (D)' }} {{ item.assignment.time_slot.name }}:
+            {{ item.requester.get_display_name }}{% if item.accepted_by %} → {{ item.accepted_by.get_display_name }}{% endif %}
+            <span class="badge text-bg-light border">{{ item.get_status_display }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock content %}

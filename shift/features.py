@@ -16,6 +16,7 @@ from shift.models import FeatureSetting
 ASSIGNMENT = "assignment"
 COMPARE = "compare"
 OVERTIME = "overtime"
+SWAP = "swap"
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,12 @@ FEATURES = {
             COMPARE,
             "予実比較",
             "公開した確定シフトと勤怠を比べ、欠勤・遅刻・早退などを一覧にします。",
+            requires=ASSIGNMENT,
+        ),
+        Feature(
+            SWAP,
+            "シフト交代",
+            "公開した確定シフトの交代をメンバーが申請し、ほかの人が引き受けて、管理者が承認します。",
             requires=ASSIGNMENT,
         ),
         Feature(

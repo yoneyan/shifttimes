@@ -40,7 +40,7 @@ from custom_auth.models import (
     UserActivateToken,
     UserGroup,
 )
-from shift import features
+from shift import features, swap
 from shift.models import AttendanceSetting, ShiftAssignment, SlackNotificationSetting
 
 
@@ -279,6 +279,7 @@ def _remove_membership(membership_id, group_id, actor_id=None):
         ShiftAssignment.objects.filter(
             group_id=group_id, user_id=target.user_id, work_date__gte=timezone.now().date()
         ).delete()
+        swap.release_member(group_id, target.user_id)
         return target
 
 

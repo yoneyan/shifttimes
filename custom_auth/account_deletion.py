@@ -20,6 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from custom_auth.models import AccountDeletion, Group, User, UserGroup
+from shift import swap
 from shifttimes import notify
 
 logger = logging.getLogger(__name__)
@@ -130,8 +131,18 @@ def _anonymize_group_logs(labels_by_group):
                 log.save(update_fields=["change_message"])
 
 
+def _release_swap_requests(user):
+    """本人が引き受けていたほかの人の交代の申請は、一緒に消さずに募集中へ戻す"""
+    group_ids = list(user.usergroup_set.values_list("group_id", flat=True))
+    # 交代の手続きと同じく、先に所属をロックする（_lock() を通らない管理画面からの削除のため）
+    list(UserGroup.objects.select_for_update().filter(group_id__in=group_ids).order_by("id"))
+    for group_id in group_ids:
+        swap.release_member(group_id, user.id)
+
+
 def _erase(user):
     user_id = user.pk
+    _release_swap_requests(user)
     usernames = _known_usernames(user)
     membership_labels = _membership_labels(user_id, usernames)
     targets = []

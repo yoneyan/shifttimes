@@ -12,6 +12,7 @@ from shift.models import (
     ShiftAssignment,
     ShiftDeadline,
     ShiftEntry,
+    ShiftSwapRequest,
     SlackNotificationSetting,
     StaffingRequirement,
     TimeSlot,
@@ -197,7 +198,7 @@ class SlackNotificationSettingAdmin(SimpleHistoryAdmin):
 
 @admin.register(FeatureSetting)
 class FeatureSettingAdmin(SimpleHistoryAdmin):
-    list_display = ("group", "assignment_enabled", "compare_enabled", "overtime_enabled", "updated_at")
+    list_display = ("group", "assignment_enabled", "compare_enabled", "overtime_enabled", "swap_enabled", "updated_at")
     search_fields = ("group__name", "group__name_jp")
     readonly_fields = ("created_at", "updated_at")
 
@@ -213,3 +214,17 @@ class AttendanceApprovalAdmin(SimpleHistoryAdmin):
 class AttendanceClosingAdmin(SimpleHistoryAdmin):
     list_display = ("group", "month", "closed_at", "closed_by")
     list_filter = ("group", "month")
+
+
+@admin.register(ShiftSwapRequest)
+class ShiftSwapRequestAdmin(SimpleHistoryAdmin):
+    """状態だけを書き換えると確定シフトとずれるので、閲覧と削除だけができる"""
+
+    list_display = ("group", "assignment", "requester", "accepted_by", "status", "updated_at")
+    list_filter = ("group", "status")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
