@@ -299,6 +299,22 @@ def schedule(user_id, group=None, actor=None):
     return deletion
 
 
+def cancel(user_id, group=None, actor=None):
+    """予約を取り消す。取り消したら True
+
+    本人はどの予約も取り消せる。管理者（group と actor を渡す）は、自分のグループからの予約だけ。
+    """
+    with transaction.atomic():
+        deletions = AccountDeletion.objects.filter(user_id=user_id)
+        if actor is not None:
+            # 画面を開いたあとに降格・脱退した人が取り消せないよう、所属をロックして確かめ直す
+            is_admin = UserGroup.objects.select_for_update().filter(group=group, user=actor, is_admin=True).exists()
+            if not is_admin:
+                raise AccountDeletionError("このグループの管理者権限がありません。")
+            deletions = deletions.filter(group=group)
+        return bool(deletions.delete()[0])
+
+
 def run_scheduled(deletion_id):
     """予約した削除を実行する。直前に取り消されていれば None を返す"""
     deletion = AccountDeletion.objects.select_related("group").filter(pk=deletion_id).first()
