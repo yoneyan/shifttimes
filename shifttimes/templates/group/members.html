@@ -57,6 +57,9 @@
               {% else %}
                 <span class="badge text-bg-warning">未有効化</span>
               {% endif %}
+              {% if member.deletion %}
+                <span class="badge text-bg-danger">{{ member.deletion.scheduled_for|date:'n/j' }} 削除予定</span>
+              {% endif %}
             </td>
           {% endif %}
           <td>
@@ -73,6 +76,10 @@
                 <a class="btn btn-outline-danger btn-sm"
                    href="{% url 'custom_auth_group:remove_member' group.id member.membership_id %}">
                   <i class="bi bi-person-dash me-1"></i>外す
+                </a>
+                <a class="btn btn-danger btn-sm"
+                   href="{% url 'custom_auth_group:delete_member' group.id member.membership_id %}">
+                  <i class="bi bi-trash me-1"></i>完全削除
                 </a>
               {% endif %}
             </td>

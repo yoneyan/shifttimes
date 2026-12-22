@@ -1,0 +1,225 @@
+"""アカウントの完全削除（退会）
+
+``erase_user`` がユーザと関連データを消す。ユーザの行を消すと勤怠・シフトなどは CASCADE で
+消えるが、simple_history の履歴テーブルと管理画面の操作ログには名前やメールアドレスが残るため、
+あわせて消す。モデルを足しても漏れないよう、対象はユーザへの外部キーを持つモデルから自動で集める。
+"""
+
+import logging
+from datetime import timedelta
+
+from django.apps import apps
+from django.conf import settings
+from django.contrib.admin.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
+from django.core.mail import send_mail
+from django.db import transaction
+from django.urls import reverse
+from django.utils import timezone
+
+from custom_auth.models import AccountDeletion, User, UserGroup
+from shifttimes import notify
+
+logger = logging.getLogger(__name__)
+
+GRACE_DAYS = 30
+
+
+class AccountDeletionError(Exception):
+    """削除できないときのエラー（メッセージは画面にそのまま出す）"""
+
+
+def _user_fields(model):
+    """モデルが持つ、ユーザへの外部キー"""
+    return [
+        field.name
+        for field in model._meta.local_fields
+        if field.related_model is User and (field.many_to_one or field.one_to_one)
+    ]
+
+
+def _user_rows():
+    """本人のデータを持つ (モデル, 本人を指すフィールド名) を返す
+
+    履歴テーブルは親モデルと組で扱うので除く。操作者を記録しているだけの
+    外部キー（SET_NULL）も本人のデータではないので除く。
+    """
+    yield User, "pk"
+    for model in apps.get_models():
+        if hasattr(model, "instance_type"):  # simple_history の履歴モデル
+            continue
+        for name in _user_fields(model):
+            if model._meta.get_field(name).remote_field.on_delete.__name__ == "CASCADE":
+                yield model, name
+
+
+def _history_model(model):
+    manager_name = getattr(model._meta, "simple_history_manager_attribute", None)
+    return getattr(model, manager_name).model if manager_name else None
+
+
+def _erase(user):
+    user_id = user.pk
+    targets = []
+    for model, name in _user_rows():
+        ids = set(model._base_manager.filter(**{name: user_id}).values_list("pk", flat=True))
+        history = _history_model(model)
+        history_name = model._meta.pk.name if name == "pk" else name
+        if history:
+            # すでに削除済みの行も、履歴に残っていれば操作ログの対象に含める
+            ids.update(history.objects.filter(**{history_name: user_id}).values_list(model._meta.pk.name, flat=True))
+        targets.append((model, history, history_name, ids))
+
+    # 運営向けの Slack 通知は名前やメールアドレスを含むので、削除中は送らない
+    with notify.muted():
+        user.delete()
+
+    # 削除そのものも履歴に記録されるため、履歴は必ずユーザを消したあとに消す
+    for model, history, history_name, ids in targets:
+        if history:
+            history.objects.filter(**{history_name: user_id}).delete()
+        content_type = ContentType.objects.get_for_model(model)
+        ids = [str(pk) for pk in ids]
+        for start in range(0, len(ids), 500):
+            LogEntry.objects.filter(content_type=content_type, object_id__in=ids[start : start + 500]).delete()
+
+
+def erase_user(user):
+    """ユーザと関連データを確認なしで完全に消す（管理画面からの削除にも使う）"""
+    user_id = user.pk
+    with transaction.atomic():
+        _erase(user)
+        transaction.on_commit(lambda: notify.notify_account_erased(user_id), robust=True)
+
+
+def sole_admin_groups(user):
+    """このユーザを消すと管理者がいなくなるグループ"""
+    return [
+        membership.group
+        for membership in UserGroup.objects.filter(user=user, is_admin=True).select_related("group")
+        if not UserGroup.objects.filter(group=membership.group, is_admin=True).exclude(user=user).exists()
+    ]
+
+
+def blocking_reason(user, group=None):
+    """削除できない理由（削除できるなら空文字）。group は管理者が削除するときのそのグループ"""
+    if user.is_staff:
+        return "システム管理者のアカウントは、この画面からは削除できません。"
+    if group is not None and UserGroup.objects.filter(user=user).exclude(group=group).exists():
+        return "他のグループにも所属しているため、完全削除できません。このグループから外すことはできます。"
+    groups = sole_admin_groups(user)
+    if groups:
+        return (
+            "次のグループの唯一の管理者のため、削除できません。先に他のメンバーを管理者にしてください"
+            "（他にメンバーがいない場合は %s へご連絡ください）: %s"
+            % (settings.CONTACT_EMAIL, "、".join(group.name_jp or group.name for group in groups))
+        )
+    return ""
+
+
+def _lock(user_id, group=None, actor=None):
+    """関係する所属をロックしたうえで、削除してよいかを確かめる（トランザクションの中で呼ぶ）"""
+    group_ids = list(UserGroup.objects.filter(user_id=user_id).values_list("group_id", flat=True))
+    memberships = list(UserGroup.objects.select_for_update().filter(group_id__in=group_ids).order_by("id"))
+    user = User.objects.select_for_update().filter(pk=user_id).first()
+    if user is None:
+        raise AccountDeletionError("対象のユーザが見つかりません。")
+    if actor is not None:
+        in_group = [m for m in memberships if m.group_id == group.id]
+        if not any(m.user_id == actor.id and m.is_admin for m in in_group):
+            raise AccountDeletionError("このグループの管理者権限がありません。")
+        if not any(m.user_id == user_id for m in in_group):
+            raise AccountDeletionError("対象のメンバーが見つかりません。")
+    reason = blocking_reason(user, group)
+    if reason:
+        raise AccountDeletionError(reason)
+    return user
+
+
+def _send_mail(subject, body, recipients):
+    """メールが送れなくても削除の手続きは止めない"""
+    for recipient in recipients:
+        try:
+            send_mail("%s %s" % (settings.SITE_TITLE, subject), body, settings.DEFAULT_FROM_EMAIL, [recipient])
+        except Exception:
+            logger.exception("アカウント削除のメールを送信できませんでした")
+
+
+def _group_admin_emails(user):
+    group_ids = UserGroup.objects.filter(user=user).values("group_id")
+    return sorted(
+        set(
+            UserGroup.objects.filter(group_id__in=group_ids, is_admin=True, user__is_active=True)
+            .exclude(user=user)
+            .values_list("user__email", flat=True)
+        )
+    )
+
+
+def delete_now(user_id, group=None, actor=None):
+    """すぐに完全削除する。group と actor は、グループ管理者がメンバーを削除するときに渡す"""
+    with transaction.atomic():
+        user = _lock(user_id, group, actor)
+        email = user.email
+        name = user.get_display_name()
+        admin_emails = [] if actor else _group_admin_emails(user)
+        erase_user(user)
+
+        def send():
+            _send_mail(
+                "アカウントを削除しました",
+                "%s 様\n\nアカウントと、登録されていたシフト・勤怠などのデータを完全に削除しました。" % name,
+                [email],
+            )
+            _send_mail(
+                "メンバーが退会しました",
+                "%s さんが退会し、シフト・勤怠を含むデータが完全に削除されました。" % name,
+                admin_emails,
+            )
+
+        transaction.on_commit(send, robust=True)
+    return name
+
+
+def schedule(user_id, group=None, actor=None):
+    """GRACE_DAYS 日後の完全削除を予約する"""
+    with transaction.atomic():
+        user = _lock(user_id, group, actor)
+        deletion, created = AccountDeletion.objects.get_or_create(
+            user=user,
+            defaults={"scheduled_for": timezone.now().date() + timedelta(days=GRACE_DAYS), "group": group},
+        )
+        if not created:
+            raise AccountDeletionError("すでに %s に削除する予約があります。" % deletion.scheduled_for)
+
+        name = user.get_display_name()
+        email = user.email
+        admin_emails = [] if actor else _group_admin_emails(user)
+        url = "%s%s" % (settings.SITE_URL.rstrip("/"), reverse("custom_auth:delete_account"))
+
+        def send():
+            _send_mail(
+                "アカウント削除の予約",
+                "%s 様\n\n%s にアカウントと、シフト・勤怠などのデータを完全に削除します。\n"
+                "それまでは、ログインして次のページから取り消せます。\n%s" % (name, deletion.scheduled_for, url),
+                [email],
+            )
+            _send_mail(
+                "メンバーの退会予定",
+                "%s さんが退会を申請しました。%s にシフト・勤怠を含むデータが完全に削除されます。\n"
+                "給与計算などで必要な勤怠は、それまでに勤怠集計の CSV で保存してください。"
+                % (name, deletion.scheduled_for),
+                admin_emails,
+            )
+
+        transaction.on_commit(send, robust=True)
+    return deletion
+
+
+def run_scheduled(deletion_id):
+    """予約した削除を実行する。直前に取り消されていれば None を返す"""
+    with transaction.atomic():
+        deletion = AccountDeletion.objects.select_for_update().filter(pk=deletion_id).first()
+        if deletion is None or deletion.scheduled_for > timezone.now().date():
+            return None
+        return delete_now(deletion.user_id, group=deletion.group)

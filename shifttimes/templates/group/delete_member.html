@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block title %}メンバーの完全削除 | {% endblock %}
+{% block page_title %}メンバーの完全削除{% endblock %}
+{% block page_subtitle %}
+  <p class="text-muted small mb-0">{{ group.name_jp }} / {{ group.name }}</p>
+{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'custom_auth_group:members' group.id %}">
+    <i class="bi bi-arrow-left me-1"></i>メンバー一覧へ
+  </a>
+{% endblock %}
+{% block content %}
+  <p><span class="fw-bold">{{ target.user.get_display_name }}</span> <span class="small text-muted">（{{ target.user.username }}）</span></p>
+  {% if deletion %}
+    <div class="alert alert-warning">
+      <p class="mb-2"><strong>{{ deletion.scheduled_for|date:'Y年n月j日' }}</strong> に完全に削除されます。</p>
+      {% if can_cancel %}
+        <form method="post">
+          {% csrf_token %}
+          <button type="submit" name="cancel" value="1" class="btn btn-primary btn-sm">削除を取り消す</button>
+        </form>
+      {% else %}
+        <p class="small mb-0">本人が申請した退会のため、取り消せるのは本人だけです。</p>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  {% if not blocked and not deletion %}
+    <div class="card">
+      <div class="card-body">
+        <p>アカウント情報と、シフト希望・確定シフト・勤怠、その変更履歴をすべて削除します。削除したあとは復元できません。</p>
+        <div class="alert alert-warning small">
+          勤怠の記録には法令で保存期間が定められているものがあります。必要な月の CSV を
+          <a class="alert-link" href="{% url 'shift:attendance_summary' group.id %}">勤怠集計</a>から先に保存してください。
+          グループから外すだけなら、勤怠は残ります。
+        </div>
+        {% include 'includes/account_deletion_form.html' with target_username=target.user.username %}
+      </div>
+    </div>
+  {% endif %}
+{% endblock content %}

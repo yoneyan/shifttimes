@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}アカウントの削除 | {% endblock %}
+{% block page_title %}アカウントの削除（退会）{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'custom_auth:index' %}">
+    <i class="bi bi-arrow-left me-1"></i>アカウント情報へ
+  </a>
+{% endblock %}
+{% block content %}
+  {% if deletion %}
+    <div class="alert alert-warning">
+      <p class="mb-2"><strong>{{ deletion.scheduled_for|date:'Y年n月j日' }}</strong> にこのアカウントを完全に削除します。</p>
+      <form method="post">
+        {% csrf_token %}
+        <button type="submit" name="cancel" value="1" class="btn btn-primary btn-sm">削除を取り消す</button>
+      </form>
+    </div>
+  {% endif %}
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  {% if not blocked and not deletion %}
+    <div class="card">
+      <div class="card-body">
+        <p>次のデータをすべて削除します。削除したあとは復元できません。</p>
+        <ul class="small text-muted">
+          <li>名前・メールアドレスなどのアカウント情報、LINE 連携、2 段階認証</li>
+          <li>すべてのグループのシフト希望・確定シフト・勤怠と、その変更履歴</li>
+        </ul>
+        <p class="small text-muted">給与計算などのため、退会することは所属グループの管理者にメールで知らせます。</p>
+        {% include 'includes/account_deletion_form.html' with target_username=request.user.username %}
+      </div>
+    </div>
+  {% endif %}
+{% endblock content %}

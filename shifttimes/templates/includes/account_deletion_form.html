@@ -1,0 +1,27 @@
+{# 完全削除のフォーム。form / grace_days / target_username を渡す #}
+<form method="post">
+  {% csrf_token %}
+  {% for error in form.non_field_errors %}<div class="alert alert-danger py-2">{{ error }}</div>{% endfor %}
+  <fieldset class="mb-3">
+    <legend class="h6">削除する時期</legend>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="timing" id="timingLater" value="later" {% if form.timing.value != 'now' %}checked{% endif %}>
+      <label class="form-check-label" for="timingLater">{{ grace_days }} 日後に削除する（それまでは取り消せます）</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="timing" id="timingNow" value="now" {% if form.timing.value == 'now' %}checked{% endif %}>
+      <label class="form-check-label" for="timingNow">すぐに削除する（<strong>元に戻せません</strong>）</label>
+    </div>
+  </fieldset>
+  <div class="mb-3">
+    <label class="form-label" for="{{ form.username.id_for_label }}">確認のため、削除するアカウントのユーザ名 <code>{{ target_username }}</code> を入力してください</label>
+    {{ form.username }}
+    {% for error in form.username.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="{{ form.password.id_for_label }}">あなたのパスワード</label>
+    {{ form.password }}
+    {% for error in form.password.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+  </div>
+  <button type="submit" class="btn btn-danger"><i class="bi bi-trash me-1"></i>完全に削除する</button>
+</form>

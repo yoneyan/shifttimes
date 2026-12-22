@@ -166,7 +166,7 @@ def group_members(request, group_id: int):
     if not user_group:
         return render(request, "error.html", {"text": "このグループにアクセスする権限がありません"})
 
-    memberships = user_group.group.usergroup_set.select_related("user").order_by(
+    memberships = user_group.group.usergroup_set.select_related("user__account_deletion").order_by(
         "-is_admin", "user__username_jp", "user__username"
     )
     members = [
@@ -176,6 +176,7 @@ def group_members(request, group_id: int):
             "created_at": membership.created_at,
             "is_me": membership.user_id == request.user.id,
             "membership_id": membership.id,
+            "deletion": getattr(membership.user, "account_deletion", None),
         }
         for membership in memberships
     ]
