@@ -349,7 +349,7 @@ def attendance(request, group_id):
         "is_closed": closing.is_closed(group, current_month),
         "approval": closing.get_approval(group, request.user, current_month),
         "is_future_month": current_month > today,
-        "overtime": _overtime_totals(group, month_from, month_to, [request.user], user=request.user).get(
+        "overtime": (_overtime_totals(group, month_from, month_to, [request.user], user=request.user) or {}).get(
             request.user.id
         ),
         "days": days,
@@ -696,9 +696,9 @@ def _summary_members(group, month_from, month_to):
 
 
 def _overtime_totals(group, month_from, month_to, members, user=None):
-    """メンバーごとの残業・深夜（{ユーザ ID: Overtime}）。機能が無効なら空の辞書"""
+    """メンバーごとの残業・深夜（{ユーザ ID: Overtime}）。機能が無効なら None"""
     if not features.is_enabled(group, features.OVERTIME):
-        return {}
+        return None
     totals = overtime.summarize_group(group, month_from, month_to, user=user)
     return {member.id: totals[member.id] for member in members}
 
@@ -794,7 +794,7 @@ def attendance_summary(request, group_id):
                 "member": member,
                 "cells": cells,
                 "totals": totals,
-                "overtime": overtime_totals.get(member.id),
+                "overtime": overtime_totals[member.id] if overtime_totals is not None else None,
             }
         )
 
@@ -806,7 +806,7 @@ def attendance_summary(request, group_id):
         "records_payload": records_payload,
         "breakdown": _breakdown_table(member_rows),
         "is_closed": closing.is_closed(group, current_month),
-        "overtime_enabled": bool(overtime_totals),
+        "overtime_enabled": overtime_totals is not None,
         "month_total_display": minutes_to_hhmm(month_total_minutes),
         "month_total_amount_display": format_yen(month_total_amount),
         "current_month": current_month,
@@ -908,7 +908,7 @@ def _csv_member_rows(members, records, work_types, show_amount, overtime_totals)
     column_keys = sorted(columns, key=lambda key: _work_type_sort_key(columns[key]))
 
     header = ["ユーザー名", "氏名", "勤務日数", "実働（時:分）", "実働（分）"]
-    if overtime_totals:
+    if overtime_totals is not None:
         header += ["残業（分）", "深夜（分）"]
     if show_amount:
         header.append("金額（円）")
@@ -926,7 +926,7 @@ def _csv_member_rows(members, records, work_types, show_amount, overtime_totals)
             totals["total_display"] or "0:00",
             totals["total_minutes"],
         ]
-        if overtime_totals:
+        if overtime_totals is not None:
             row += [overtime_totals[member.id].overtime_minutes, overtime_totals[member.id].night_minutes]
         if show_amount:
             row.append(totals["total_amount"])

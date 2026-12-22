@@ -1,5 +1,6 @@
 import csv
 from datetime import date, time, timedelta
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
@@ -103,6 +104,14 @@ class OvertimeViewTests(TestCase):
         self.assertEqual(members["admin"]["残業（分）"], "0")
         self.assertEqual(self._csv("records")[0]["深夜（分）"], "60")
         self.assertContains(self._get("shift:attendance", self.member), "残業 2:00")
+
+    def test_columns_do_not_depend_on_having_members(self):
+        with mock.patch("shift.attendance_views._summary_members", return_value=[]):
+            self.assertTrue(self._get("shift:attendance_summary").context["overtime_enabled"])
+            header = self._get("shift:attendance_summary_csv", kind="members").content.decode()
+
+        self.assertIn("残業（分）", header)
+        self.assertIn("深夜（分）", header)
 
     def test_nothing_is_shown_when_disabled(self):
         self.features.overtime_enabled = False
