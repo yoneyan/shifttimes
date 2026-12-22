@@ -27,7 +27,7 @@ from django.utils.http import content_disposition_header
 from django.utils.text import get_valid_filename
 
 from custom_auth.models import UserGroup
-from shift import closing
+from shift import closing, features, overtime
 from shift.forms import AttendanceRecordForm, AttendanceSettingForm, WorkTypeForm
 from shift.models import (
     AttendanceRecord,
@@ -349,6 +349,9 @@ def attendance(request, group_id):
         "is_closed": closing.is_closed(group, current_month),
         "approval": closing.get_approval(group, request.user, current_month),
         "is_future_month": current_month > today,
+        "overtime": _overtime_totals(group, month_from, month_to, [request.user], user=request.user).get(
+            request.user.id
+        ),
         "days": days,
         "totals": _month_totals(records),
         "today": today,
@@ -692,6 +695,14 @@ def _summary_members(group, month_from, month_to):
     return members + extra_members
 
 
+def _overtime_totals(group, month_from, month_to, members, user=None):
+    """メンバーごとの残業・深夜（{ユーザ ID: Overtime}）。機能が無効なら空の辞書"""
+    if not features.is_enabled(group, features.OVERTIME):
+        return {}
+    totals = overtime.summarize_group(group, month_from, month_to, user=user)
+    return {member.id: totals[member.id] for member in members}
+
+
 def _membership_label(is_former_member):
     """CSV の「所属」列の値"""
     return "退会済み" if is_former_member else "所属中"
@@ -750,6 +761,7 @@ def attendance_summary(request, group_id):
 
     member_rows = []
     records_payload = {}
+    overtime_totals = _overtime_totals(group, month_from, month_to, members)
     month_total_minutes = 0
     month_total_amount = 0
     for member in members:
@@ -782,6 +794,7 @@ def attendance_summary(request, group_id):
                 "member": member,
                 "cells": cells,
                 "totals": totals,
+                "overtime": overtime_totals.get(member.id),
             }
         )
 
@@ -793,6 +806,7 @@ def attendance_summary(request, group_id):
         "records_payload": records_payload,
         "breakdown": _breakdown_table(member_rows),
         "is_closed": closing.is_closed(group, current_month),
+        "overtime_enabled": bool(overtime_totals),
         "month_total_display": minutes_to_hhmm(month_total_minutes),
         "month_total_amount_display": format_yen(month_total_amount),
         "current_month": current_month,
@@ -832,7 +846,7 @@ def _csv_number(value):
     return "" if value is None else value
 
 
-def _csv_record_rows(records, show_amount, former_member_ids):
+def _csv_record_rows(records, show_amount, former_member_ids, show_overtime=False):
     header = [
         "勤務日",
         "曜日",
@@ -846,6 +860,8 @@ def _csv_record_rows(records, show_amount, former_member_ids):
         "実働（時:分）",
         "実働（分）",
     ]
+    if show_overtime:
+        header.append("深夜（分）")
     if show_amount:
         header += ["時給（円）", "金額（円）"]
     header += ["入力方法", "メモ", "所属"]
@@ -865,6 +881,8 @@ def _csv_record_rows(records, show_amount, former_member_ids):
             record.worked_time_display,
             _csv_number(record.worked_minutes),
         ]
+        if show_overtime:
+            row.append(overtime.night_minutes(record))
         if show_amount:
             row += [_csv_number(record.hourly_rate), _csv_number(record.amount)]
         row += [
@@ -875,7 +893,7 @@ def _csv_record_rows(records, show_amount, former_member_ids):
         yield row
 
 
-def _csv_member_rows(members, records, work_types, show_amount):
+def _csv_member_rows(members, records, work_types, show_amount, overtime_totals):
     records_by_user = defaultdict(list)
     for record in records:
         records_by_user[record.user_id].append(record)
@@ -890,6 +908,8 @@ def _csv_member_rows(members, records, work_types, show_amount):
     column_keys = sorted(columns, key=lambda key: _work_type_sort_key(columns[key]))
 
     header = ["ユーザー名", "氏名", "勤務日数", "実働（時:分）", "実働（分）"]
+    if overtime_totals:
+        header += ["残業（分）", "深夜（分）"]
     if show_amount:
         header.append("金額（円）")
     for key in column_keys:
@@ -906,6 +926,8 @@ def _csv_member_rows(members, records, work_types, show_amount):
             totals["total_display"] or "0:00",
             totals["total_minutes"],
         ]
+        if overtime_totals:
+            row += [overtime_totals[member.id].overtime_minutes, overtime_totals[member.id].night_minutes]
         if show_amount:
             row.append(totals["total_amount"])
         items = {(item["work_type"].id if item["work_type"] else None): item for item in totals["by_work_type"]}
@@ -953,9 +975,11 @@ def attendance_summary_csv(request, group_id):
 
     if kind == "records":
         former_member_ids = {member.id for member in members if member.is_former_member}
-        rows = _csv_record_rows(records, show_amount, former_member_ids)
+        show_overtime = features.is_enabled(group, features.OVERTIME)
+        rows = _csv_record_rows(records, show_amount, former_member_ids, show_overtime)
     else:
-        rows = _csv_member_rows(members, records, work_types, show_amount)
+        overtime_totals = _overtime_totals(group, month_from, month_to, members)
+        rows = _csv_member_rows(members, records, work_types, show_amount, overtime_totals)
 
     filename = get_valid_filename(f"{_CSV_KINDS[kind]}_{group.name_jp}_{current_month:%Y-%m}.csv")
     response = HttpResponse(content_type="text/csv; charset=utf-8")

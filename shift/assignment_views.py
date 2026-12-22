@@ -504,14 +504,25 @@ def assignment_compare(request, group_id):
             "user": users[user_id],
             "is_former_member": user_id not in member_ids,
             "shift_count": 0,
+            "planned_minutes": 0,
+            "actual_minutes": 0,
             "counts": dict.fromkeys(compare.KIND_ORDER, 0),
         }
     for item in assignments:
         rows[item.user_id]["shift_count"] += 1
+        rows[item.user_id]["planned_minutes"] += compare.slot_minutes(item.time_slot)
+    for item in records:
+        rows[item.user_id]["actual_minutes"] += item.worked_minutes or 0
     for item in discrepancies:
         rows[item.user_id]["counts"][item.kind] += 1
     member_rows = sorted(rows.values(), key=lambda row: (row["user"].get_display_name(), row["user"].username))
     for row in member_rows:
+        difference = row["actual_minutes"] - row["planned_minutes"]
+        row["planned_display"] = minutes_to_hhmm(row["planned_minutes"])
+        row["actual_display"] = minutes_to_hhmm(row["actual_minutes"])
+        row["difference_display"] = ("+" if difference > 0 else "-" if difference < 0 else "") + minutes_to_hhmm(
+            abs(difference)
+        )
         row["count_list"] = [row["counts"][kind] for kind in compare.KIND_ORDER]
 
     context = {
