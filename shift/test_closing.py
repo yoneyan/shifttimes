@@ -133,6 +133,13 @@ class AttendanceClosingTests(TestCase):
         page = self.client.get(self.attendance_url, {"month": self.month_value})
         self.assertContains(page, "休憩が抜けています")
 
+    def test_former_member_is_notified_without_a_link(self):
+        self._admin("approve", self.member)
+        UserGroup.objects.filter(user=self.member).delete()
+        self._admin("return", self.member)
+
+        self.assertEqual([self.attendance_url in message.body for message in mail.outbox], [True, False])
+
     def test_incomplete_records_cannot_be_submitted_or_approved(self):
         self._record(self.member, self.month, start=time(9), end=None)
 
