@@ -48,7 +48,7 @@ class ShiftSwapTests(TestCase):
         return swap.status if swap else None
 
     def _recipients(self):
-        return sorted(address.split("@")[0] for message in mail.outbox for address in message.bcc)
+        return sorted(address.split("@")[0] for message in mail.outbox for address in message.to)
 
     def _owner(self):
         self.assignment.refresh_from_db()
