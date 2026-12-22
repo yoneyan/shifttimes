@@ -2,6 +2,7 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q
 from django.shortcuts import redirect, render
 
 from custom_auth.models import UserGroup
@@ -126,7 +127,7 @@ def swap_requests(request, group_id):
         "history": requests.exclude(status__in=ShiftSwapRequest.ACTIVE).order_by("-updated_at")[:_HISTORY_LIMIT]
         if is_admin
         else requests.exclude(status__in=ShiftSwapRequest.ACTIVE)
-        .filter(requester=user)
+        .filter(Q(requester=user) | Q(target=user) | Q(accepted_by=user))
         .order_by("-updated_at")[:_HISTORY_LIMIT],
         "note_max_length": _NOTE_MAX_LENGTH,
     }

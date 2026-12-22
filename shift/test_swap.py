@@ -69,6 +69,10 @@ class ShiftSwapTests(TestCase):
         self.assertEqual(self._owner(), self.other)
         self.assertTrue(self.assignment.is_published)
         self.assertEqual(self._recipients(), ["member", "other"])
+        # 結果は当事者の履歴に出る
+        for user, count in ((self.member, 1), (self.other, 1), (self.third, 0)):
+            self.client.force_login(user)
+            self.assertEqual(len(self.client.get(self.url).context["history"]), count)
 
     def test_only_admin_can_approve_or_reject(self):
         self._create()
