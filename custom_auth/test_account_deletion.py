@@ -1,3 +1,4 @@
+import json
 from datetime import time, timedelta
 from io import StringIO
 from unittest import mock
@@ -96,6 +97,34 @@ class AccountDeletionTests(TestCase):
         self.assertEqual(AttendanceRecord.objects.get().user_id, self.other.id)
         self.assertTrue(User.history.filter(id=self.other.id).exists())
         self.assertEqual(set(LogEntry.objects.values_list("object_repr", flat=True)), {str(self.other), "8[member2]"})
+
+    def test_names_in_group_logs_are_anonymized(self):
+        details = [
+            {"changed": {"fields": ["名前"]}},
+            {"added": {"name": "ユーザ・グループ", "object": str(UserGroup.objects.get(user=self.member))}},
+            {"added": {"name": "ユーザ・グループ", "object": str(UserGroup.objects.get(user=self.other))}},
+        ]
+        LogEntry.objects.log_actions(self.admin_user.id, [self.group], CHANGE, change_message=details)
+        account_deletion.erase_user(self.member)
+
+        message = LogEntry.objects.get().change_message
+        self.assertEqual(
+            [detail["added"]["object"] for detail in json.loads(message)[1:]],
+            [account_deletion.ERASED_NAME, str(UserGroup.objects.get(user=self.other))],
+        )
+
+    def test_reservation_moved_to_another_user_is_not_executed(self):
+        deletion = AccountDeletion.objects.create(user=self.member, scheduled_for=self.today)
+        lock = account_deletion._lock
+
+        def move_then_lock(*args):
+            AccountDeletion.objects.filter(pk=deletion.pk).update(user=self.other)
+            return lock(*args)
+
+        with mock.patch("custom_auth.account_deletion._lock", side_effect=move_then_lock):
+            self.assertIsNone(account_deletion.run_scheduled(deletion.pk))
+
+        self.assertTrue(User.objects.filter(id=self.member.id).exists())
 
     def test_group_admins_are_told_when_a_member_leaves(self):
         self._post(self.self_url, self.member, self.member)
