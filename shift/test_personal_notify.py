@@ -6,6 +6,7 @@ from datetime import time, timedelta
 from io import StringIO
 from unittest import mock
 
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.management import call_command
@@ -14,9 +15,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from custom_auth import line
+from custom_auth.account_deletion import erase_user
 from custom_auth.models import Group, LineAccount, NotificationPreference, UserGroup
 from shift import personal_notify
-from shift.models import FeatureSetting, ShiftAssignment, ShiftDeadline, ShiftEntry, TimeSlot
+from shift.models import FeatureSetting, ReminderDelivery, ShiftAssignment, ShiftDeadline, ShiftEntry, TimeSlot
 
 LINE_SETTINGS = {
     "LINE_LOGIN_CHANNEL_ID": "1",
@@ -130,6 +132,43 @@ class PersonalNotifyTests(TestCase):
         # 古い日付のまま読み込んでいた実行も送らない
         self.assertFalse(personal_notify.notify_deadline_reminder(self.group, deadline, 0))
         self.assertTrue(personal_notify.notify_deadline_reminder(self.group, current, 1))
+
+    def test_member_erased_while_sending_does_not_lose_other_records(self):
+        deadline = ShiftDeadline.objects.create(
+            group=self.group, period_start=self.today, period_end=self.today, deadline_date=self.today
+        )
+        send = personal_notify.send
+
+        def send_then_erase(*args, **kwargs):
+            result = send(*args, **kwargs)
+            erase_user(self.other)
+            return result
+
+        with mock.patch("shift.personal_notify.send", side_effect=send_then_erase):
+            self.assertTrue(personal_notify.notify_deadline_reminder(self.group, deadline, 0))
+
+        self.assertEqual(deadline.reminder_deliveries.count(), 2)
+
+    def test_changing_dates_in_django_admin_resets_the_reminder(self):
+        now = timezone.now()
+        deadline = ShiftDeadline.objects.create(
+            group=self.group,
+            period_start=self.today,
+            period_end=self.today,
+            deadline_date=self.today,
+            personal_reminder_sent_at=now,
+        )
+        ReminderDelivery.objects.create(deadline=deadline, user=self.member, channel="email")
+        model_admin = admin.site._registry[ShiftDeadline]
+        model_admin.save_model(mock.Mock(user=self.admin_user), deadline, mock.Mock(changed_data=["note"]), True)
+        self.assertEqual(deadline.reminder_deliveries.count(), 1)
+
+        model_admin.save_model(
+            mock.Mock(user=self.admin_user), deadline, mock.Mock(changed_data=["deadline_date"]), True
+        )
+        deadline.refresh_from_db()
+        self.assertIsNone(deadline.personal_reminder_sent_at)
+        self.assertFalse(deadline.reminder_deliveries.exists())
 
     def test_overlapping_reminders_are_sent_once(self):
         deadline = ShiftDeadline.objects.create(
