@@ -3,7 +3,15 @@ from django.contrib import admin
 from simple_history.admin import SimpleHistoryAdmin
 
 from custom_auth import account_deletion
-from custom_auth.models import AccountDeletion, Group, LineAccount, TOTPDevice, User, UserActivateToken
+from custom_auth.models import (
+    AccountDeletion,
+    Group,
+    LineAccount,
+    NotificationPreference,
+    TOTPDevice,
+    User,
+    UserActivateToken,
+)
 
 
 class TermInlineUserAdmin(admin.TabularInline):
@@ -207,3 +215,9 @@ class AccountDeletionAdmin(admin.ModelAdmin):
     list_display = ("user", "scheduled_for", "group", "created_at")
     list_filter = ("scheduled_for",)
     readonly_fields = ("created_at",)
+
+
+@admin.register(NotificationPreference)
+class NotificationPreferenceAdmin(admin.ModelAdmin):
+    list_display = ("user", "email_enabled", "line_enabled", "updated_at")
+    search_fields = ("user__username", "user__email")

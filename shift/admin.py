@@ -42,7 +42,7 @@ class OpeningScheduleTypeAdmin(SimpleHistoryAdmin):
 class ShiftDeadlineAdmin(SimpleHistoryAdmin):
     fieldsets = (
         (None, {"fields": ("group", "period_start", "period_end", "deadline_date")}),
-        ("info", {"fields": ("note", "reminder_sent_at")}),
+        ("info", {"fields": ("note", "reminder_sent_at", "personal_reminder_sent_at")}),
         ("audit", {"fields": ("created_at", "updated_at")}),
     )
     list_display = ("id", "group", "period_start", "period_end", "deadline_date", "reminder_sent_at", "updated_at")

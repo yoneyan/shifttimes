@@ -315,6 +315,7 @@ class ShiftDeadline(models.Model):
     note = MediumTextField("メモ", default="", blank=True)
     # Slack のリマインドを二重に送らないための記録。期限を変更すると送信し直せるように null に戻す
     reminder_sent_at = models.DateTimeField("リマインド送信日時", blank=True, null=True)
+    personal_reminder_sent_at = models.DateTimeField("個人通知のリマインド送信日時", blank=True, null=True)
     history = HistoricalRecords()
 
     def __str__(self):

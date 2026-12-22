@@ -4,6 +4,7 @@ from io import BytesIO
 import pyotp
 import qrcode
 import qrcode.image.svg
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import (
@@ -17,6 +18,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 
+from custom_auth import line
 from custom_auth.form import (
     EmailChangeForm,
     ForgetForm,
@@ -24,11 +26,12 @@ from custom_auth.form import (
     GroupForm,
     MyPasswordChangeForm,
     NewSetPasswordForm,
+    NotificationPreferenceForm,
     ProfileEditForm,
     SignUpForm,
     TwoAuthForm,
 )
-from custom_auth.models import TOTPDevice, User, UserActivateToken, UserGroup
+from custom_auth.models import LineAccount, NotificationPreference, TOTPDevice, User, UserActivateToken, UserGroup
 from shift import features
 from shift.models import AttendanceSetting, ShiftAssignment, SlackNotificationSetting
 
@@ -76,6 +79,27 @@ def edit_profile(request):
         form = ProfileEditForm(initial=userdata)
 
     return render(request, "user/edit_profile.html", {"form": form})
+
+
+@login_required
+def notifications(request):
+    """メール・LINE の個人通知の設定"""
+    preference, _created = NotificationPreference.objects.get_or_create(user=request.user)
+    line_available = line.messaging_enabled()
+    form = NotificationPreferenceForm(
+        request.POST if request.method == "POST" else None, instance=preference, line_available=line_available
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "通知の設定を保存しました。")
+        return redirect("custom_auth:notifications")
+    context = {
+        "form": form,
+        "line_available": line_available,
+        "line_linked": LineAccount.objects.filter(user=request.user).exists(),
+        "line_bot_id": settings.LINE_BOT_BASIC_ID,
+    }
+    return render(request, "user/notifications.html", context)
 
 
 @login_required

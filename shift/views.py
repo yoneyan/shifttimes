@@ -1027,6 +1027,7 @@ def schedule_settings(request, group_id):
                     "note": cleaned["note"],
                     # 期限を動かしたらリマインドを送り直せるようにする
                     "reminder_sent_at": None,
+                    "personal_reminder_sent_at": None,
                 },
             )
             if deadline is not None and deadline.period_start != cleaned["period_start"]:

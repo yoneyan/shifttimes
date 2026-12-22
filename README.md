@@ -89,7 +89,7 @@ uv run python manage.py runserver --settings=shifttimes.develop_settings
 
 ### 提出期限のリマインド
 
-シフト提出期限のリマインドを Slack へ送るコマンドがあります。cron や systemd timer
+シフト提出期限のリマインドを、グループの Slack と、未提出のメンバー個人のメール・LINE へ送るコマンドがあります。cron や systemd timer
 から 1 日 1 回呼んでください（呼ばない限りリマインドは送られません）。
 
 ```bash
@@ -101,8 +101,8 @@ uv run python manage.py send_shift_reminders
 | `--dry-run` | 送信せず、対象になるグループと期限だけを表示する |
 | `--group-id <id>` | 特定のグループだけを対象にする |
 
-提出期限 1 件につき 1 回だけ送信し、送信済みかどうかは `ShiftDeadline.reminder_sent_at`
-で判定します。何日前に送るかはグループごとに Slack 通知設定で指定します。
+提出期限 1 件につき 1 回だけ送信し、送信済みかどうかは `ShiftDeadline` の
+`reminder_sent_at`（Slack）と `personal_reminder_sent_at`（個人）で判定します。何日前に送るかはグループごとに Slack 通知設定で指定します（Slack を使わない場合も同じ値に従います。既定は 3 日前）。
 
 ### 予約したアカウント削除の実行
 
@@ -210,6 +210,7 @@ HTTP のまま運用する構成を壊さないよう既定はすべて無効で
 | `EMAIL_HOST_USER` | 空 | |
 | `EMAIL_HOST_PASSWORD` | 空 | |
 | `EMAIL_USE_TLS` | `false` | |
+| `EMAIL_TIMEOUT` | `10` | メールサーバの応答を待つ秒数 |
 | `DEFAULT_FROM_EMAIL` | `no-reply@example.com` | |
 
 ### 認証の有効期限
@@ -226,6 +227,8 @@ HTTP のまま運用する構成を壊さないよう既定はすべて無効で
 |---|---|---|
 | `LINE_LOGIN_CHANNEL_ID` | 空 | LINE ログインチャネルのチャネル ID |
 | `LINE_LOGIN_CHANNEL_SECRET` | 空 | チャネルシークレット |
+| `LINE_MESSAGING_CHANNEL_ACCESS_TOKEN` | 空 | 個人通知に使う Messaging API のチャネルアクセストークン（[設定方法](docs/line-login.md)） |
+| `LINE_BOT_BASIC_ID` | 空 | 友だち追加のリンクに使う公式アカウントのベーシック ID |
 
 両方設定されているときだけ機能が有効になります。LINE Developers には
 `<SITE_URL>/line/callback/` をコールバック URL として登録してください。
