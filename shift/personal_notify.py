@@ -7,11 +7,13 @@
 """
 
 import logging
+import smtplib
 from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.conf import settings
 from django.core import mail
+from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -25,6 +27,14 @@ logger = logging.getLogger(__name__)
 
 # リマインドの実行がこの時間を過ぎても終わらなければ、途中で落ちたとみなして次の実行に譲る
 CLAIM_TIMEOUT = timedelta(hours=1)
+
+# その宛先だけの失敗とみなし、残りの人への送信を続けるエラー
+_ADDRESS_ERRORS = (
+    smtplib.SMTPRecipientsRefused,
+    smtplib.SMTPDataError,
+    smtplib.SMTPNotSupportedError,
+    ValueError,
+)
 
 DEADLINE = "deadline"
 PUBLISHED = "published"
@@ -56,8 +66,12 @@ def _send_mails(addresses, subject, body):
                 message = mail.EmailMessage(subject, body, settings.DEFAULT_FROM_EMAIL, [address])
                 if connection.send_messages([message]):
                     sent.add(address)
+            except _ADDRESS_ERRORS:
+                logger.exception("個人通知のメールを送信できない宛先がありました")
             except Exception:
-                logger.exception("個人通知のメールを送信できませんでした")
+                # 通信そのものの失敗。残りの人数ぶんタイムアウトを待たないよう、ここで打ち切る
+                logger.exception("個人通知のメールの送信を中断しました")
+                break
     finally:
         try:
             connection.close()
@@ -116,22 +130,54 @@ def send(users, kind, subject, lines, exclude=frozenset()):
 
 
 def _claim_reminder(deadline):
-    """この期限のリマインドを送る権利を取る。ほかの実行が送っている途中か、送信済みなら False"""
+    """この期限のリマインドを送る権利を取り、その印（日時）を返す
+
+    ほかの実行が送っている途中か、送信済みか、読み込んだあとに日付が変わっていれば None。
+    """
     now = timezone.now()
-    return bool(
-        ShiftDeadline.objects.filter(pk=deadline.pk, personal_reminder_sent_at__isnull=True)
+    claimed = (
+        ShiftDeadline.objects.filter(
+            pk=deadline.pk,
+            period_end=deadline.period_end,
+            deadline_date=deadline.deadline_date,
+            personal_reminder_sent_at__isnull=True,
+        )
         .filter(Q(personal_reminder_claimed_at__isnull=True) | Q(personal_reminder_claimed_at__lt=now - CLAIM_TIMEOUT))
         .update(personal_reminder_claimed_at=now)
     )
+    return now if claimed else None
+
+
+def _finish_reminder(deadline, claim, result):
+    """送信の結果を記録する。全員に送れていれば期限を送信済みにして True
+
+    送っているあいだに日付が変わると印が消えるので、そのときは古い日付の結果を記録しない。
+    """
+    with transaction.atomic():
+        current = (
+            ShiftDeadline.objects.select_for_update().filter(pk=deadline.pk, personal_reminder_claimed_at=claim).first()
+        )
+        if current is None:
+            return False
+        ReminderDelivery.objects.bulk_create(
+            [ReminderDelivery(deadline=current, user_id=user_id, channel=channel) for user_id, channel in result.sent],
+            ignore_conflicts=True,
+        )
+        current.personal_reminder_claimed_at = None
+        if not result.failed:
+            current.personal_reminder_sent_at = timezone.now()
+        current.save(update_fields=["personal_reminder_claimed_at", "personal_reminder_sent_at", "updated_at"])
+    return not result.failed
 
 
 def notify_deadline_reminder(group, deadline, days_left):
-    """シフト希望が未提出の人へ、提出期限が近いことを知らせる。全員に送れたら True
+    """シフト希望が未提出の人へ、提出期限が近いことを知らせる。全員に送れたら送信済みにして True
 
     一部の人に送れなかったときは、次に呼ばれたときに送れなかった人だけへ送り直す。
     同時に呼ばれても二重に送らないよう、送る前に期限ごとの権利を取る。送信中は DB をロックしない。
     """
-    if not _claim_reminder(deadline):
+    claim = _claim_reminder(deadline)
+    if claim is None:
         return False
     try:
         # 直前の実行が送れたぶんを見落とさないよう、権利を取ってから読む
@@ -147,13 +193,11 @@ def notify_deadline_reminder(group, deadline, days_left):
             ],
             exclude=delivered,
         )
-        ReminderDelivery.objects.bulk_create(
-            [ReminderDelivery(deadline=deadline, user_id=user_id, channel=channel) for user_id, channel in result.sent],
-            ignore_conflicts=True,
-        )
-        return not result.failed
+        return _finish_reminder(deadline, claim, result)
     finally:
-        ShiftDeadline.objects.filter(pk=deadline.pk).update(personal_reminder_claimed_at=None)
+        ShiftDeadline.objects.filter(pk=deadline.pk, personal_reminder_claimed_at=claim).update(
+            personal_reminder_claimed_at=None
+        )
 
 
 def notify_shift_published(group, users, month):
