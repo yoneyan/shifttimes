@@ -598,6 +598,7 @@ class FeatureSetting(models.Model):
     compare_enabled = models.BooleanField("予実比較", default=False)
     overtime_enabled = models.BooleanField("残業・深夜の集計", default=False)
     swap_enabled = models.BooleanField("シフト交代", default=False)
+    ical_enabled = models.BooleanField("カレンダー連携", default=False)
     history = HistoricalRecords()
 
     def __str__(self):
@@ -776,3 +777,23 @@ class ShiftSwapRequest(models.Model):
 
     def __str__(self):
         return "%s: %s" % (self.assignment, self.get_status_display())
+
+
+class CalendarFeed(models.Model):
+    """本人の確定シフトを iCal で配信する URL（行を消すと配信が止まる）
+
+    URL を知っていれば誰でも見られるので、トークンは履歴や管理画面に出さない。
+    """
+
+    class Meta:
+        verbose_name = "カレンダー連携"
+        verbose_name_plural = "カレンダー連携"
+
+    created_at = models.DateTimeField("発行日時", default=timezone.now)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="calendar_feed", verbose_name="ユーザー"
+    )
+    token = models.CharField("トークン", max_length=64, unique=True)
+
+    def __str__(self):
+        return "%d[%s]" % (self.id, self.user.username)

@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}カレンダー連携 | {% endblock %}
+{% block page_title %}カレンダー連携{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'shift:index' %}">
+    <i class="bi bi-arrow-left me-1"></i>シフト管理へ
+  </a>
+{% endblock %}
+{% block content %}
+  <p>自分の確定シフトを、Google カレンダーや iPhone のカレンダーなどに表示できます。</p>
+  {% if groups %}
+    <p class="small text-muted">対象のグループ: {% for group in groups %}{{ group.name_jp }}{% if not forloop.last %}、{% endif %}{% endfor %}</p>
+  {% else %}
+    <div class="alert alert-info">カレンダー連携を使えるグループに所属していません。</div>
+  {% endif %}
+
+  {% if feed %}
+    <div class="card mb-3">
+      <div class="card-body">
+        <label class="form-label" for="feedUrl">購読用の URL</label>
+        <input class="form-control mb-2" id="feedUrl" value="{{ feed_url }}" readonly onfocus="this.select()">
+        <a class="btn btn-primary btn-sm" href="{{ webcal_url }}"><i class="bi bi-calendar-plus me-1"></i>この端末のカレンダーで開く</a>
+        <ul class="form-text mt-3 mb-0">
+          <li>Google カレンダーでは、パソコンの「他のカレンダー → URL で追加」に貼り付けてください。</li>
+          <li>変更が反映されるまでの時間は、カレンダーアプリによって変わります（数時間〜1 日ほど）。</li>
+          <li>この URL を知っている人は、ログインしなくてもあなたのシフトを見られます。ほかの人に教えないでください。</li>
+        </ul>
+      </div>
+    </div>
+    <form method="post" class="d-flex flex-wrap gap-2">
+      {% csrf_token %}
+      {% if groups %}<button class="btn btn-outline-primary btn-sm" name="action" value="issue">URL を作り直す</button>{% endif %}
+      <button class="btn btn-outline-danger btn-sm" name="action" value="stop">連携を停止する</button>
+    </form>
+    <p class="form-text">作り直すか停止すると、今の URL は使えなくなります。</p>
+  {% elif groups %}
+    <form method="post">
+      {% csrf_token %}
+      <button class="btn btn-primary" name="action" value="issue"><i class="bi bi-calendar-plus me-1"></i>URL を発行する</button>
+    </form>
+  {% endif %}
+{% endblock content %}

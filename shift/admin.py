@@ -188,7 +188,15 @@ class SlackNotificationSettingAdmin(SimpleHistoryAdmin):
 
 @admin.register(FeatureSetting)
 class FeatureSettingAdmin(SimpleHistoryAdmin):
-    list_display = ("group", "assignment_enabled", "compare_enabled", "overtime_enabled", "swap_enabled", "updated_at")
+    list_display = (
+        "group",
+        "assignment_enabled",
+        "compare_enabled",
+        "overtime_enabled",
+        "swap_enabled",
+        "ical_enabled",
+        "updated_at",
+    )
     search_fields = ("group__name", "group__name_jp")
     readonly_fields = ("created_at", "updated_at")
 

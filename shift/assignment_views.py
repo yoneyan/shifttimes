@@ -407,6 +407,7 @@ def assignment_member(request, group_id):
         "is_member": UserGroup.objects.filter(group=group, user=request.user).exists(),
         "my_days": my_days,
         "swap_enabled": features.is_enabled(group, features.SWAP),
+        "ical_enabled": features.is_enabled(group, features.ICAL),
         "my_total_time": minutes_to_hhmm(my_minutes) or "0:00",
         "slot_legend": _slot_legend(time_slots),
         "date_headers": date_headers,
