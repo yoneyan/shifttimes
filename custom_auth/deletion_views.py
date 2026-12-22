@@ -17,8 +17,7 @@ def delete_account(request):
     deletion = AccountDeletion.objects.filter(user=user).first()
 
     if request.method == "POST" and "cancel" in request.POST:
-        if deletion:
-            deletion.delete()
+        if account_deletion.cancel(user.id):
             messages.success(request, "アカウントの削除を取り消しました。")
         return redirect("custom_auth:index")
 
@@ -64,9 +63,11 @@ def delete_member(request, group_id, membership_id):
     can_cancel = bool(deletion and deletion.group_id == group.id)
 
     if request.method == "POST" and "cancel" in request.POST:
-        if can_cancel:
-            deletion.delete()
-            messages.success(request, "%s さんの削除を取り消しました。" % target.user.get_display_name())
+        try:
+            if account_deletion.cancel(target.user_id, group=group, actor=request.user):
+                messages.success(request, "%s さんの削除を取り消しました。" % target.user.get_display_name())
+        except account_deletion.AccountDeletionError as err:
+            messages.error(request, str(err))
         return redirect("custom_auth_group:members", group_id=group.id)
 
     form = AccountDeletionForm(request.POST or None, actor=request.user, target=target.user)
