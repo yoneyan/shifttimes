@@ -15,6 +15,7 @@ from shift.models import FeatureSetting
 
 ASSIGNMENT = "assignment"
 COMPARE = "compare"
+OVERTIME = "overtime"
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,11 @@ FEATURES = {
             "予実比較",
             "公開した確定シフトと勤怠を比べ、欠勤・遅刻・早退などを一覧にします。",
             requires=ASSIGNMENT,
+        ),
+        Feature(
+            OVERTIME,
+            "残業・深夜の集計",
+            "勤怠から、1日8時間・週40時間を超えた残業と、22時〜翌5時の深夜の勤務時間を集計します。",
         ),
     )
 }

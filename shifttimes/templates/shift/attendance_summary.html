@@ -137,6 +137,10 @@
         <th scope="col" class="col-name">メンバー</th>
         <th scope="col" class="col-total">日数</th>
         <th scope="col" class="col-total">実働</th>
+        {% if overtime_enabled %}
+          <th scope="col" class="col-total">残業</th>
+          <th scope="col" class="col-total">深夜</th>
+        {% endif %}
         {% if work_types %}<th scope="col" class="col-total">金額</th>{% endif %}
         {% for header in date_headers %}
           <th scope="col"
@@ -157,6 +161,10 @@
           </th>
           <td class="col-total">{{ row.totals.worked_days }}</td>
           <td class="col-total">{{ row.totals.total_display|default:'0:00' }}</td>
+          {% if overtime_enabled %}
+            <td class="col-total">{{ row.overtime.overtime_display }}</td>
+            <td class="col-total">{{ row.overtime.night_display }}</td>
+          {% endif %}
           {% if work_types %}<td class="col-total col-amount">{{ row.totals.total_amount_display }}</td>{% endif %}
           {% for cell in row.cells %}
             <td class="col-date att-cell {% if cell.is_sunday %}col-sun{% elif cell.is_saturday %}col-sat{% endif %}"
@@ -179,12 +187,19 @@
         </tr>
       {% empty %}
         <tr>
-          <td colspan="{% if work_types %}4{% else %}3{% endif %}" class="text-muted py-4">メンバーがいません。</td>
+          <td colspan="6" class="text-muted py-4">メンバーがいません。</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
+
+  {% if overtime_enabled %}
+    <p class="form-text">
+      残業は1日8時間、または週40時間（日曜始まり）を超えた実働です。深夜は22時〜翌5時の勤務で、
+      休憩は深夜以外にとったものとして数えます。日をまたぐ勤務は出勤した日にまとめます。
+    </p>
+  {% endif %}
 
   {# ===== 仕事内容別の集計 ===== #}
   {% if work_types and breakdown.columns %}

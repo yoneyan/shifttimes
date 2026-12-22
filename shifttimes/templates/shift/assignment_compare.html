@@ -72,6 +72,9 @@
           <tr>
             <th scope="col">メンバー</th>
             <th scope="col" class="text-end">シフト</th>
+            <th scope="col" class="text-end">予定</th>
+            <th scope="col" class="text-end">実績</th>
+            <th scope="col" class="text-end">差</th>
             {% for kind in kinds %}<th scope="col" class="text-end">{{ kind.label }}</th>{% endfor %}
           </tr>
           </thead>
@@ -83,6 +86,9 @@
                 {% if row.is_former_member %}<span class="badge text-bg-secondary fw-normal">退会済み</span>{% endif %}
               </th>
               <td class="text-end">{{ row.shift_count }}</td>
+              <td class="text-end">{{ row.planned_display }}</td>
+              <td class="text-end">{{ row.actual_display }}</td>
+              <td class="text-end">{{ row.difference_display }}</td>
               {% for count in row.count_list %}
                 <td class="text-end{% if not count %} compare-count-zero{% endif %}">{{ count }}</td>
               {% endfor %}
@@ -139,6 +145,6 @@
   <p class="text-muted small mt-3 mb-0">
     <i class="bi bi-info-circle me-1"></i>
     公開済みの確定シフトと勤怠を比べています（未公開の割り当ては対象外）。欠勤は今日より前の日だけ判定し、
-    勤務中（退勤が未記録）の勤怠は早退の判定をしません。シフト外勤務は、その日のどのシフトにも重ならない勤怠です。
+    予定はシフトの時間の合計、実績は休憩を除いた実働時間の合計です。勤務中（退勤が未記録）の勤怠は早退の判定をしません。シフト外勤務は、その日のどのシフトにも重ならない勤怠です。
   </p>
 {% endblock content %}

@@ -39,6 +39,12 @@ def _timeline(work_date, minutes):
     return work_date.toordinal() * _MINUTES_PER_DAY + minutes
 
 
+def slot_minutes(time_slot):
+    """勤務時間 1 回ぶんの長さ（分）"""
+    start, end = time_slot.start_time, time_slot.end_time
+    return (end.hour - start.hour) * 60 + end.minute - start.minute
+
+
 def _slot_span(assignment):
     time_slot = assignment.time_slot
     start = time_slot.start_time.hour * 60 + time_slot.start_time.minute

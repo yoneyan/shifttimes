@@ -170,6 +170,10 @@
   <div class="d-flex flex-wrap gap-2 mb-3">
     <span class="badge text-bg-primary">勤務日数 {{ totals.worked_days }} 日</span>
     <span class="badge text-bg-dark">実働合計 {{ totals.total_display|default:'0:00' }}</span>
+    {% if overtime %}
+      <span class="badge text-bg-secondary">残業 {{ overtime.overtime_display }}</span>
+      <span class="badge text-bg-secondary">深夜 {{ overtime.night_display }}</span>
+    {% endif %}
     {% if work_types %}
       <span class="badge text-bg-success">金額合計 {{ totals.total_amount_display }}</span>
     {% endif %}

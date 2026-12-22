@@ -596,6 +596,7 @@ class FeatureSetting(models.Model):
     )
     assignment_enabled = models.BooleanField("確定シフト", default=False)
     compare_enabled = models.BooleanField("予実比較", default=False)
+    overtime_enabled = models.BooleanField("残業・深夜の集計", default=False)
     history = HistoricalRecords()
 
     def __str__(self):
