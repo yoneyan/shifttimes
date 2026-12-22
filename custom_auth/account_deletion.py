@@ -5,6 +5,7 @@
 あわせて消す。モデルを足しても漏れないよう、対象はユーザへの外部キーを持つモデルから自動で集める。
 """
 
+import json
 import logging
 import re
 from datetime import timedelta
@@ -18,12 +19,13 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from custom_auth.models import AccountDeletion, User, UserGroup
+from custom_auth.models import AccountDeletion, Group, User, UserGroup
 from shifttimes import notify
 
 logger = logging.getLogger(__name__)
 
 GRACE_DAYS = 30
+ERASED_NAME = "削除されたユーザー"
 
 
 class AccountDeletionError(Exception):
@@ -92,9 +94,46 @@ def _erase_logs_by_name(model, usernames):
         logs.filter(pk__in=[pk for pk, object_repr in matched if pattern.search(object_repr)]).delete()
 
 
+def _membership_labels(user_id, usernames):
+    """入っていたことのあるグループごとの、所属の表示名（``UserGroup.__str__``）を返す"""
+    group_ids = set(UserGroup.objects.filter(user=user_id).values_list("group_id", flat=True))
+    group_ids.update(UserGroup.history.filter(user=user_id).values_list("group_id", flat=True))
+    labels = {}
+    for group_id in group_ids:
+        group_names = set(Group.objects.filter(id=group_id).values_list("name", flat=True))
+        group_names.update(Group.history.filter(id=group_id).values_list("name", flat=True))
+        labels[group_id] = {"%s-%s" % (username, name) for username in usernames for name in group_names}
+    return labels
+
+
+def _anonymize_group_logs(labels_by_group):
+    """グループの操作ログのうち、所属の追加・変更・削除の記録にある名前を伏せる
+
+    所属はグループの編集画面の中で変更するので、名前は親のグループのログに入る。
+    ほかの変更も同じログに入っているため、ログは消さずに名前だけを置き換える。
+    """
+    content_type = ContentType.objects.get_for_model(Group)
+    for group_id, labels in labels_by_group.items():
+        for log in LogEntry.objects.filter(content_type=content_type, object_id=str(group_id)):
+            try:
+                messages = json.loads(log.change_message)
+            except ValueError:
+                continue
+            changed = False
+            for message in messages if isinstance(messages, list) else []:
+                for detail in message.values():
+                    if isinstance(detail, dict) and detail.get("object") in labels:
+                        detail["object"] = ERASED_NAME
+                        changed = True
+            if changed:
+                log.change_message = json.dumps(messages)
+                log.save(update_fields=["change_message"])
+
+
 def _erase(user):
     user_id = user.pk
     usernames = _known_usernames(user)
+    membership_labels = _membership_labels(user_id, usernames)
     targets = []
     for model, name in _user_rows():
         ids = set(model._base_manager.filter(**{name: user_id}).values_list("pk", flat=True))
@@ -110,6 +149,7 @@ def _erase(user):
         user.delete()
 
     _clear_actor_from_histories(user_id)
+    _anonymize_group_logs(membership_labels)
     # 削除そのものも履歴に記録されるため、履歴は必ずユーザを消したあとに消す
     for model, history, history_name, ids in targets:
         if history:
@@ -268,7 +308,11 @@ def run_scheduled(deletion_id):
         # 即時削除と同じ 所属 → ユーザ → 予約 の順にロックする（逆順だとデッドロックしうる）
         user = _lock(deletion.user_id, deletion.group)
         due = AccountDeletion.objects.select_for_update().filter(
-            pk=deletion_id, scheduled_for__lte=timezone.now().date()
+            pk=deletion_id,
+            # ロックを待つあいだに管理画面で別の人の予約に書き換えられていたら、削除しない
+            user_id=deletion.user_id,
+            group_id=deletion.group_id,
+            scheduled_for__lte=timezone.now().date(),
         )
         if not due.exists():
             return None

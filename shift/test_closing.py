@@ -128,7 +128,7 @@ class AttendanceClosingTests(TestCase):
         self._admin("return", self.member, note="休憩が抜けています")
         self.assertEqual(self._status(), AttendanceApproval.RETURNED)
         self.assertEqual(self._edit(self.member), time(10))
-        self.assertEqual([m.bcc for m in mail.outbox], [["member@example.com"]] * 2)
+        self.assertEqual([m.to for m in mail.outbox], [["member@example.com"]] * 2)
         self.assertIn("休憩が抜けています", mail.outbox[1].body)
         page = self.client.get(self.attendance_url, {"month": self.month_value})
         self.assertContains(page, "休憩が抜けています")
