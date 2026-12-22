@@ -24,6 +24,7 @@ MAIL_CHUNK_SIZE = 50
 
 DEADLINE = "deadline"
 PUBLISHED = "published"
+ATTENDANCE = "attendance"
 
 
 def _chunks(items, size):
@@ -101,3 +102,14 @@ def notify_shift_published(group, users, month):
             "確認はこちら: %s" % slack._absolute_url(path),
         ],
     )
+
+
+def notify_attendance_reviewed(group, users, month, approved, note=""):
+    """勤怠が承認・差し戻しされたことを本人へ知らせる"""
+    path = "%s?month=%s" % (reverse("shift:attendance", args=[group.id]), month.strftime("%Y-%m"))
+    result = "承認されました" if approved else "差し戻されました"
+    lines = ["%s年%s月の勤怠が%s。" % (month.year, month.month, result)]
+    if note:
+        lines.append("理由: %s" % note)
+    lines.append("確認はこちら: %s" % slack._absolute_url(path))
+    return send(users, ATTENDANCE, "[%s] 勤怠が%s" % (group.name_jp, result), lines)

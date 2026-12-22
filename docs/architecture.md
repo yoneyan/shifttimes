@@ -81,6 +81,8 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `AttendanceSetting` | グループごとの勤怠設定（`OneToOne`）。機能の有効・無効と入力方法の許可 |
 | `WorkType` | グループごとの勤怠の仕事内容と時給（円）。`(group, name)` が一意。勤怠が登録済みのものは削除不可（`PROTECT`） |
 | `AttendanceRecord` | 勤怠 1 件。同じ日に何件でも登録できる（時間帯の重なりはフォームで弾く）。`work_type` と、その時点の時給を写した `hourly_rate` を持つ |
+| `AttendanceApproval` | メンバー × 月の勤怠の提出・承認・差し戻し。行がなければ未提出 |
+| `AttendanceClosing` | グループ × 月の締め。行があれば締め済み |
 | `SlackNotificationSetting` | グループごとの Slack 通知設定（`OneToOne`）。Webhook URL と通知ごとの有効・無効 |
 
 `ShiftEntry.status` は `available`（勤務可能）/ `unavailable`（勤務不可）/
@@ -184,6 +186,8 @@ Group ──< OpeningScheduleType ──< DateOpeningSchedule
 | `attendance/<id>/` | `attendance` | 自分の勤怠（月ごとの一覧表） |
 | `attendance/<id>/clock/` | `attendance_clock` | 出退勤の打刻 |
 | `attendance/admin/` | `attendance_admin_index` | 勤怠のグループ選択（管理者） |
+| `attendance/<id>/submit/` | `attendance_submit` | 月の勤怠の提出・取り消し（POST） |
+| `attendance/<id>/closing/` | `attendance_closing` | 勤怠の承認と月締め（管理者） |
 | `attendance/<id>/settings/` | `attendance_settings` | 勤怠設定（管理者） |
 | `attendance/<id>/summary/` | `attendance_summary` | 勤怠集計（管理者） |
 | `attendance/<id>/summary/csv/` | `attendance_summary_csv` | 勤怠集計の CSV（管理者。`kind=records` 明細 / `kind=members` メンバー別、`month=YYYY-MM`） |
@@ -224,6 +228,12 @@ if not user_group or not user_group.is_admin:
 `CASCADE` の外部キーを持つモデルは自動で対象になり、simple_history の履歴と管理画面の
 操作ログも消えます。外部キー以外の形で個人情報（名前の写しなど）を持つモデルを足すときは、
 ここでの削除も足してください。データベースのバックアップは対象外です。
+
+### 勤怠の書き込み
+
+勤怠を書き換える処理は、必ず `shift/closing.py` の `locked()` の中で `edit_error()` を
+確かめてから行います（提出・承認・月締めと、同時の変更がすれ違わないようにするため）。
+Django 管理画面からの編集は対象外です。
 
 ### 動作モードの出し分け
 

@@ -596,3 +596,82 @@ class FeatureSetting(models.Model):
 
     def __str__(self):
         return str(self.group)
+
+
+class AttendanceApproval(models.Model):
+    """メンバーの 1 か月ぶんの勤怠の提出と承認（行がなければ未提出）"""
+
+    SUBMITTED = "submitted"
+    APPROVED = "approved"
+    RETURNED = "returned"
+    STATUS_CHOICES = ((SUBMITTED, "提出済み"), (APPROVED, "承認済み"), (RETURNED, "差し戻し"))
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("group", "user", "month"), name="attendance_approval_unique_month"),
+        ]
+        verbose_name = "勤怠の承認"
+        verbose_name_plural = "勤怠の承認"
+
+    updated_at = models.DateTimeField("更新日", auto_now=True)
+    group = models.ForeignKey(
+        "custom_auth.Group",
+        on_delete=models.CASCADE,
+        related_name="attendance_approvals",
+        verbose_name="グループ",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="attendance_approvals",
+        verbose_name="ユーザー",
+    )
+    month = models.DateField("対象月（1日の日付）")
+    status = models.CharField("状態", max_length=10, choices=STATUS_CHOICES)
+    submitted_at = models.DateTimeField("提出日時", blank=True, null=True)
+    reviewed_at = models.DateTimeField("承認・差し戻しの日時", blank=True, null=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        blank=True,
+        null=True,
+        verbose_name="承認・差し戻しをした人",
+    )
+    note = models.CharField("差し戻しの理由", max_length=200, default="", blank=True)
+    history = HistoricalRecords()
+
+    def __str__(self):
+        return "%s %s: %s" % (self.user, self.month.strftime("%Y-%m"), self.get_status_display())
+
+
+class AttendanceClosing(models.Model):
+    """グループの勤怠の月締め（行があれば締め済み）"""
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("group", "month"), name="attendance_closing_unique_month"),
+        ]
+        verbose_name = "勤怠の月締め"
+        verbose_name_plural = "勤怠の月締め"
+
+    group = models.ForeignKey(
+        "custom_auth.Group",
+        on_delete=models.CASCADE,
+        related_name="attendance_closings",
+        verbose_name="グループ",
+    )
+    month = models.DateField("対象月（1日の日付）")
+    closed_at = models.DateTimeField("締めた日時", default=timezone.now)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        blank=True,
+        null=True,
+        verbose_name="締めた人",
+    )
+    history = HistoricalRecords()
+
+    def __str__(self):
+        return "%s %s" % (self.group, self.month.strftime("%Y-%m"))

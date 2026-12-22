@@ -71,6 +71,9 @@
   <p class="text-muted small mb-0">{{ group.name_jp }}</p>
 {% endblock %}
 {% block page_actions %}
+  <a class="btn btn-outline-primary btn-sm" href="{% url 'shift:attendance_closing' group.id %}?month={{ current_month_value }}">
+    <i class="bi bi-check2-square me-1"></i>承認・月締め{% if is_closed %}<span class="badge text-bg-dark ms-1">締め済み</span>{% endif %}
+  </a>
   <a class="btn btn-outline-secondary btn-sm" href="{{ settings_url }}">
     <i class="bi bi-gear me-1"></i>勤怠設定
   </a>

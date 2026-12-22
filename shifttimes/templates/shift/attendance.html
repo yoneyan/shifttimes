@@ -175,6 +175,31 @@
     {% endif %}
   </div>
 
+  {% if not is_future_month %}
+    <div class="card mb-3">
+      <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+        <span class="small fw-bold">{{ current_month|date:'n月' }}の勤怠</span>
+        {% include 'shift/_attendance_status.html' %}
+        {% if is_closed %}<span class="badge text-bg-dark"><i class="bi bi-lock me-1"></i>締め済み</span>{% endif %}
+        {% if approval.status == 'returned' and approval.note %}<span class="small">理由: {{ approval.note }}</span>{% endif %}
+        {% if not is_closed and approval.status != 'approved' %}
+          <form method="post" action="{% url 'shift:attendance_submit' group.id %}" class="ms-auto">
+            {% csrf_token %}
+            <input type="hidden" name="month" value="{{ current_month_value }}">
+            {% if approval.status == 'submitted' %}
+              <button class="btn btn-outline-secondary btn-sm" name="action" value="withdraw">提出を取り消す</button>
+            {% else %}
+              <button class="btn btn-primary btn-sm" name="action" value="submit"
+                      onclick="return confirm('提出すると、取り消すか差し戻されるまで変更できません。提出しますか？');">
+                <i class="bi bi-send me-1"></i>この月の勤怠を提出
+              </button>
+            {% endif %}
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
   {% if work_types and totals.by_work_type %}
     <div class="table-responsive mb-3">
       <table class="table table-sm table-bordered small mb-0 w-auto">
@@ -198,7 +223,7 @@
     </div>
   {% endif %}
 
-  {% if setting.allow_manual_input %}
+  {% if can_edit %}
     {# スマホでは追加ボタンを説明文の上に横幅いっぱいで出す #}
     <div class="d-flex flex-column flex-sm-row-reverse align-items-sm-end justify-content-between gap-2 mb-2">
       <button type="button" class="btn btn-primary text-nowrap" data-attendance-action="add"
@@ -210,6 +235,8 @@
         空いている日の行や「この日に勤怠を追加」からも追加できます（同じ日に何件でも登録できます）。
       </p>
     </div>
+  {% elif lock_error %}
+    <div class="alert alert-secondary py-2 small" role="alert">{{ lock_error }}</div>
   {% else %}
     <div class="alert alert-secondary py-2 small" role="alert">
       このグループでは手動入力が許可されていません。修正が必要な場合は管理者に依頼してください。
@@ -235,7 +262,7 @@
         {% if day.records %}
           {% for record in day.records %}
             <tr class="{% if day.is_today %}attendance-row-today{% elif day.is_future %}attendance-row-future{% endif %}"
-                {% if setting.allow_manual_input %}
+                {% if can_edit %}
                 data-attendance-action="edit"
                 data-date="{{ day.work_date|date:'Y-m-d' }}"
                 data-label="{{ day.work_date|date:'n月j日 (D)' }}"
@@ -248,7 +275,7 @@
                 {% endif %}>
               {% if forloop.first %}
                 <td class="attendance-date-cell" rowspan="{{ day.rowspan }}"
-                    {% if setting.allow_manual_input %}
+                    {% if can_edit %}
                     data-attendance-action="add"
                     data-date="{{ day.work_date|date:'Y-m-d' }}"
                     {% endif %}>
@@ -286,7 +313,7 @@
               <td class="attendance-note-cell small text-muted">{{ record.note|default:'' }}</td>
             </tr>
           {% endfor %}
-          {% if setting.allow_manual_input %}
+          {% if can_edit %}
             <tr class="attendance-add-row {% if day.is_today %}attendance-row-today{% endif %}"
                 data-attendance-action="add" data-date="{{ day.work_date|date:'Y-m-d' }}">
               <td colspan="{% if work_types %}7{% else %}5{% endif %}">
@@ -296,7 +323,7 @@
           {% endif %}
         {% else %}
           <tr class="{% if day.is_today %}attendance-row-today{% elif day.is_future %}attendance-row-future{% endif %}"
-              {% if setting.allow_manual_input %}
+              {% if can_edit %}
               data-attendance-action="add"
               data-date="{{ day.work_date|date:'Y-m-d' }}"
               {% endif %}>
@@ -316,7 +343,7 @@
   </div>
 
   {# ===== 手動入力ダイアログ ===== #}
-  {% if setting.allow_manual_input %}
+  {% if can_edit %}
     <div class="modal fade" id="attendanceModal" tabindex="-1" aria-labelledby="attendanceModalLabel" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
@@ -362,7 +389,7 @@
 {% endblock content %}
 
 {% block javascript %}
-  {% if setting.allow_manual_input %}
+  {% if can_edit %}
     <script>
       document.addEventListener("DOMContentLoaded", function () {
         const recordsByDate = JSON.parse(document.getElementById("attendanceRecordsByDate").textContent);
