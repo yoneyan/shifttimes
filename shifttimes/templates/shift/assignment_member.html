@@ -27,6 +27,11 @@
   <p class="text-muted small mb-0">{{ group.name_jp }} / {{ group.name }}</p>
 {% endblock %}
 {% block page_actions %}
+  {% if swap_enabled %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'shift:swap_requests' group.id %}">
+      <i class="bi bi-arrow-left-right me-1"></i>シフト交代
+    </a>
+  {% endif %}
   <a class="btn btn-outline-secondary btn-sm" href="{% url 'shift:index' %}?group={{ group.id }}">
     <i class="bi bi-arrow-left me-1"></i>一覧へ戻る
   </a>

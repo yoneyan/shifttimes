@@ -593,6 +593,7 @@ class FeatureSetting(models.Model):
     assignment_enabled = models.BooleanField("確定シフト", default=False)
     compare_enabled = models.BooleanField("予実比較", default=False)
     overtime_enabled = models.BooleanField("残業・深夜の集計", default=False)
+    swap_enabled = models.BooleanField("シフト交代", default=False)
     history = HistoricalRecords()
 
     def __str__(self):
@@ -699,3 +700,75 @@ class AttendanceClosing(models.Model):
 
     def __str__(self):
         return "%s %s" % (self.group, self.month.strftime("%Y-%m"))
+
+
+class ShiftSwapRequest(models.Model):
+    """公開済みの確定シフトの交代の申請"""
+
+    OPEN = "open"
+    ACCEPTED = "accepted"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    STATUS_CHOICES = (
+        (OPEN, "募集中"),
+        (ACCEPTED, "承認待ち"),
+        (APPROVED, "承認"),
+        (REJECTED, "却下"),
+        (CANCELLED, "取り下げ"),
+    )
+    # まだ終わっていない申請の状態
+    ACTIVE = (OPEN, ACCEPTED)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("assignment",),
+                condition=models.Q(status__in=("open", "accepted")),
+                name="shift_swap_unique_active",
+            ),
+        ]
+        verbose_name = "シフト交代の申請"
+        verbose_name_plural = "シフト交代の申請"
+
+    created_at = models.DateTimeField("作成日", default=timezone.now, db_index=True)
+    updated_at = models.DateTimeField("更新日", auto_now=True)
+    group = models.ForeignKey(
+        "custom_auth.Group", on_delete=models.CASCADE, related_name="shift_swap_requests", verbose_name="グループ"
+    )
+    assignment = models.ForeignKey(
+        ShiftAssignment, on_delete=models.CASCADE, related_name="swap_requests", verbose_name="確定シフト"
+    )
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+", verbose_name="申請した人"
+    )
+    target = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        blank=True,
+        null=True,
+        verbose_name="頼む相手（空ならだれでも）",
+    )
+    accepted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        blank=True,
+        null=True,
+        verbose_name="引き受けた人",
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        blank=True,
+        null=True,
+        verbose_name="承認・却下した人",
+    )
+    status = models.CharField("状態", max_length=10, choices=STATUS_CHOICES, default=OPEN)
+    note = models.CharField("ひとこと", max_length=200, default="", blank=True)
+    history = HistoricalRecords()
+
+    def __str__(self):
+        return "%s: %s" % (self.assignment, self.get_status_display())

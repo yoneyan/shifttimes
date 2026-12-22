@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import assignment_views, attendance_views, closing_views, feature_views, views
+from . import assignment_views, attendance_views, closing_views, feature_views, swap_views, views
 
 app_name = "shift"
 urlpatterns = [
@@ -17,6 +17,7 @@ urlpatterns = [
         "schedule/<int:group_id>/time-slots/<int:time_slot_id>/delete/", views.time_slot_delete, name="time_slot_delete"
     ),
     path("schedule/<int:group_id>/slack/", views.slack_settings, name="slack_settings"),
+    path("swap/<int:group_id>/", swap_views.swap_requests, name="swap_requests"),
     path("features/<int:group_id>/", feature_views.feature_settings, name="feature_settings"),
     path("summary/", views.summary_index, name="summary_index"),
     path("summary/<int:group_id>/", views.summary, name="summary"),

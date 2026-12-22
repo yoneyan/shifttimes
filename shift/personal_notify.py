@@ -15,7 +15,7 @@ from django.core.mail import EmailMessage
 from django.urls import reverse
 
 from custom_auth import line
-from custom_auth.models import LineAccount, NotificationPreference
+from custom_auth.models import LineAccount, NotificationPreference, User
 from shift import slack
 from shift.models import ReminderDelivery
 
@@ -27,6 +27,7 @@ MAIL_CHUNK_SIZE = 50
 DEADLINE = "deadline"
 PUBLISHED = "published"
 ATTENDANCE = "attendance"
+SWAP = "swap"
 
 # 送る方法
 EMAIL = "email"
@@ -149,3 +150,44 @@ def notify_attendance_reviewed(group, users, month, approved, note=""):
         lines.append("理由: %s" % note)
     lines.append("確認はこちら: %s" % slack._absolute_url(path))
     return send(users, ATTENDANCE, "[%s] 勤怠が%s" % (group.name_jp, result), lines)
+
+
+def _send_swap(swap, users, title, lines=()):
+    assignment = swap.assignment
+    return send(
+        users,
+        SWAP,
+        "[%s] %s" % (swap.group.name_jp, title),
+        [
+            "シフト: %s %s" % (assignment.work_date.strftime("%Y/%m/%d"), assignment.time_slot.display_label),
+            "申請した人: %s" % swap.requester.get_display_name(),
+            *lines,
+            "確認はこちら: %s" % slack._absolute_url(reverse("shift:swap_requests", args=[swap.group_id])),
+        ],
+    )
+
+
+def notify_swap_requested(swap):
+    """交代を頼まれた人（指名がなければ、ほかのメンバー全員）へ知らせる"""
+    if swap.target:
+        users = [swap.target]
+    else:
+        users = User.objects.filter(usergroup__group=swap.group).exclude(id=swap.requester_id).distinct()
+    return _send_swap(swap, users, "シフト交代のお願い", ["ひとこと: %s" % swap.note] if swap.note else [])
+
+
+def notify_swap_accepted(swap):
+    """引き受けた人が決まったことを、申請した人と管理者へ知らせる"""
+    admins = User.objects.filter(usergroup__group=swap.group, usergroup__is_admin=True).distinct()
+    return _send_swap(
+        swap,
+        [swap.requester, *admins],
+        "シフト交代の承認待ち",
+        ["引き受けた人: %s" % swap.accepted_by.get_display_name()],
+    )
+
+
+def notify_swap_closed(swap, result):
+    """承認・却下・取り下げなどの結果を、申請した人と相手へ知らせる"""
+    users = [user for user in (swap.requester, swap.accepted_by or swap.target) if user]
+    return _send_swap(swap, users, "シフト交代が%s" % result)
