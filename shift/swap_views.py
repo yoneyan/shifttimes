@@ -74,31 +74,37 @@ def swap_requests(request, group_id):
     membership = next((m for m in memberships if m.user_id == user.id), None)
     is_admin = user.is_staff or bool(membership and membership.is_admin)
 
-    requests = ShiftSwapRequest.objects.filter(group=group).select_related(
+    # 管理画面で別のグループへ移されたシフトの内容は、管理者にも見せない
+    requests = ShiftSwapRequest.objects.filter(group=group, assignment__group=group).select_related(
         "assignment__time_slot", "requester", "target", "accepted_by"
     )
     if not is_admin:
         # 申請したあとで未公開に戻されたシフトの内容は、メンバーには見せない
-        requests = requests.filter(assignment__is_published=True, assignment__group=group)
+        requests = requests.filter(assignment__is_published=True)
     rows = []
-    for item in requests.filter(status__in=ShiftSwapRequest.ACTIVE, assignment__work_date__gte=_today()).order_by(
+    for item in requests.filter(status__in=ShiftSwapRequest.ACTIVE).order_by(
         "assignment__work_date", "assignment__time_slot__start_time", "id"
     ):
         is_target = item.target_id == user.id
         is_open = item.status == ShiftSwapRequest.OPEN
         # 指名された申請は、当事者と管理者だけに見せる
-        if item.target_id and not (is_target or item.requester_id == user.id or is_admin):
+        # 勤務日を過ぎた申請も同じ。引き受けも承認もできないが、終わらせる操作のために残す
+        is_past = item.assignment.work_date < _today()
+        involved = user.id in (item.requester_id, item.target_id, item.accepted_by_id) or is_admin
+        if (item.target_id or is_past) and not involved:
             continue
         rows.append(
             {
                 "swap": item,
+                "is_past": is_past,
                 "can_accept": bool(membership)
                 and is_open
+                and not is_past
                 and item.requester_id != user.id
                 and (not item.target_id or is_target),
                 "can_decline": is_target or item.accepted_by_id == user.id,
                 "can_cancel": item.requester_id == user.id,
-                "can_approve": is_admin and not is_open,
+                "can_approve": is_admin and not is_open and not is_past,
                 "can_reject": is_admin,
             }
         )

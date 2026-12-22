@@ -96,7 +96,12 @@ def create(group, user, assignment_id, target_id=None, note=""):
         if assignment is None:
             raise SwapError("対象のシフトが見つかりません。")
         _check_assignment(assignment, group, user.id)
-        if ShiftSwapRequest.objects.filter(assignment=assignment, status__in=ShiftSwapRequest.ACTIVE).exists():
+        active = ShiftSwapRequest.objects.filter(assignment=assignment, status__in=ShiftSwapRequest.ACTIVE)
+        for stale in active.exclude(group=group):
+            # シフトが別のグループから移されたときに残った申請は、元のグループの画面からは操作できない
+            stale.status = ShiftSwapRequest.CANCELLED
+            stale.save()
+        if active.exists():
             raise SwapError("このシフトはすでに交代を申請しています。")
         target = None
         if target_id is not None:
