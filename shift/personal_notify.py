@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from custom_auth import line
-from custom_auth.models import LineAccount, NotificationPreference
+from custom_auth.models import LineAccount, NotificationPreference, User
 from shift import slack
 from shift.models import ReminderDelivery, ShiftDeadline
 
@@ -158,8 +158,14 @@ def _finish_reminder(deadline, claim, result):
         )
         if current is None:
             return False
+        # 送っているあいだに完全削除された人がいても、ほかの人の記録まで失敗させない
+        user_ids = set(User.objects.filter(id__in={user_id for user_id, _ in result.sent}).values_list("id", flat=True))
         ReminderDelivery.objects.bulk_create(
-            [ReminderDelivery(deadline=current, user_id=user_id, channel=channel) for user_id, channel in result.sent],
+            [
+                ReminderDelivery(deadline=current, user_id=user_id, channel=channel)
+                for user_id, channel in result.sent
+                if user_id in user_ids
+            ],
             ignore_conflicts=True,
         )
         current.personal_reminder_claimed_at = None
