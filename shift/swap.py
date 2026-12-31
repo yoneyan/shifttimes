@@ -173,6 +173,9 @@ def approve(group, actor, request_id):
         swap = _get_request(group, request_id, ShiftSwapRequest.ACCEPTED)
         if swap.accepted_by_id not in memberships:
             raise SwapError("引き受けた人がグループから外れています。却下してください。")
+        if not memberships[swap.accepted_by_id].user.is_active:
+            # 無効なユーザーはシフト作成の画面に出ないので、入れ替えると欠員に気付けなくなる
+            raise SwapError("引き受けた人のアカウントが無効になっています。却下してください。")
         _check_assignment(assignment, group, swap.requester_id)
         _check_free(swap.accepted_by, assignment, include_unpublished=True)
         assignment.user = swap.accepted_by
@@ -192,6 +195,17 @@ def reject(group, actor, request_id):
         swap.reviewed_by = actor
         swap.save()
         return swap
+
+
+def notify_assignments_removed(assignment_ids):
+    """確定シフトと一緒に消える申請を、申請した人と相手へ知らせる（シフトを消す前に、同じトランザクションで呼ぶ）"""
+    active = (
+        ShiftSwapRequest.objects.select_for_update(of=("self",))
+        .select_related("group", "assignment__time_slot", "requester", "target", "accepted_by")
+        .filter(assignment_id__in=assignment_ids, status__in=ShiftSwapRequest.ACTIVE)
+    )
+    for swap in active:
+        transaction.on_commit(partial(personal_notify.notify_swap_shift_removed, swap), robust=True)
 
 
 def release_member(group_id, user_id):

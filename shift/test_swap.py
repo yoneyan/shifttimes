@@ -161,6 +161,57 @@ class ShiftSwapTests(TestCase):
 
         self.assertEqual(self._owner(), self.member)
 
+    def test_cannot_approve_when_the_taker_is_inactive(self):
+        self._create()
+        self._post(self.other, "accept")
+        get_user_model().objects.filter(id=self.other.id).update(is_active=False)
+        self._post(self.admin_user, "approve")
+        self.assertEqual((self._status(), self._owner()), ("accepted", self.member))
+
+        self._post(self.admin_user, "reject")
+        self.assertEqual(self._status(), "rejected")
+
+    def _save_cell(self, *slots):
+        """管理者がシフト作成の画面で、member の割り当てを slots に置き換える"""
+        self.client.force_login(self.admin_user)
+        mail.outbox = []
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(
+                reverse("shift:assignment", args=[self.group.id]),
+                {
+                    "user_id": self.member.id,
+                    "work_date": self.day.isoformat(),
+                    "month": self.day.strftime("%Y-%m"),
+                    "time_slot": [slot.id for slot in slots],
+                },
+            )
+
+    def test_removing_the_assignment_notifies_both_sides(self):
+        self._create()
+        self._post(self.other, "accept")
+        self._save_cell(self.slot)
+        self.assertEqual((self._status(), self._recipients()), ("accepted", []))
+
+        self._save_cell()
+        self.assertFalse(ShiftSwapRequest.objects.exists())
+        self.assertEqual(self._recipients(), ["member", "other"])
+        self.assertIn("シフト交代が終了しました", mail.outbox[0].subject)
+        self.assertIn("割り当てを外した", mail.outbox[0].body)
+        self.assertIn(self.day.strftime("%Y/%m/%d"), mail.outbox[0].body)
+
+    def test_removing_the_assignment_notifies_the_designated_target(self):
+        self._create(target=self.third.id)
+        self._save_cell()
+
+        self.assertEqual(self._recipients(), ["member", "third"])
+
+    def test_removing_the_assignment_does_not_notify_finished_requests(self):
+        self._create()
+        self._post(self.member, "cancel")
+        self._save_cell()
+
+        self.assertEqual(self._recipients(), [])
+
     def test_leaving_the_group_releases_requests(self):
         self._create()
         self._post(self.other, "accept")

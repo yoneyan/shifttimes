@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 
 from custom_auth.models import User, UserGroup
-from shift import compare, features, personal_notify, slack
+from shift import compare, features, personal_notify, slack, swap
 from shift.models import (
     AttendanceRecord,
     AttendanceSetting,
@@ -156,6 +156,7 @@ def _save_cell(request, group, members, current_month):
             return _month_redirect(group, current_month)
 
         removed = [assignment.id for slot_id, assignment in existing.items() if slot_id not in selected_ids]
+        swap.notify_assignments_removed(removed)
         ShiftAssignment.objects.filter(id__in=removed).delete()
         for slot_id in selected_ids:
             assignment = existing.get(slot_id)
