@@ -276,10 +276,15 @@ def notify_swap_accepted(swap):
     )
 
 
-def notify_swap_closed(swap, result):
+def notify_swap_closed(swap, result, lines=()):
     """承認・却下・取り下げなどの結果を、申請した人と相手へ知らせる"""
     users = [user for user in (swap.requester, swap.accepted_by or swap.target) if user]
-    return _send_swap(swap, users, "シフト交代が%s" % result)
+    return _send_swap(swap, users, "シフト交代が%s" % result, lines)
+
+
+def notify_swap_shift_removed(swap):
+    """管理者がシフトの割り当てを外したため、申請も終わったことを知らせる"""
+    return notify_swap_closed(swap, "終了しました", ["管理者がシフトの割り当てを外したため、終了しました。"])
 
 
 def notify_swap_released(swap):
